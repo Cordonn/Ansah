@@ -55,8 +55,8 @@ jobs:
 
       - name: Initialize Capacitor Android project
         run: |
-          APP_NAME=$(node -e "try{const c=require('./app-config.json');console.log(c.name||'Ansah')}catch{console.log('Ansah')}")
-          APP_ID=$(node -e "try{const c=require('./app-config.json');console.log(c.packageId||'com.example.ansah')}catch{console.log('com.example.ansah')}")
+          APP_NAME=$(node -e "try{const c=require('./capacitor.config.json');console.log(c.appName||'Ansah')}catch{console.log('Ansah')}")
+          APP_ID=$(node -e "try{const c=require('./capacitor.config.json');console.log(c.appId||'com.example.ansah')}catch{console.log('com.example.ansah')}")
           npm install --no-save --legacy-peer-deps @capacitor/core @capacitor/cli @capacitor/android
           npx cap init "$APP_NAME" "$APP_ID" --web-dir=www
           npx cap add android
@@ -64,34 +64,44 @@ jobs:
 
       - name: Apply app icon if present
         run: |
-          ICON_SRC=$(node -e "try{const c=require('./app-config.json');console.log(c.iconPath||'')}catch{}")
-          if [ -z "$ICON_SRC" ] && [ -f "public/icon.png" ]; then
-            ICON_SRC="public/icon.png"
+          set -e
+          ICON_SRC=""
+          for candidate in "public/icon-512.png" "public/icon.png" "public/logo.png" "public/pwa-512x512.png" "public/apple-touch-icon.png"; do
+            if [ -f "$candidate" ]; then
+              ICON_SRC="$candidate"
+              break
+            fi
+          done
+          if [ -z "$ICON_SRC" ]; then
+            ICON_SRC=$(find public -maxdepth 2 -type f \( -iname "*.png" -o -iname "*.jpg" -o -iname "*.jpeg" -o -iname "*.webp" \) | head -n 1 || true)
           fi
 
-          if [ -n "$ICON_SRC" ] && [ -f "$ICON_SRC" ]; then
-            mkdir -p assets
-            cp "$ICON_SRC" assets/icon.png
-            npm install --no-save --legacy-peer-deps @capacitor/assets || true
-            npx capacitor-assets generate --android --iconBackgroundColor '#ffffff' --iconBackgroundColorDark '#0f172a' || true
+          echo "Using ICON_SRC: '$ICON_SRC'"
+          test -n "$ICON_SRC" && test -f "$ICON_SRC"
 
-            sudo apt-get update -qq && sudo apt-get install -y -qq imagemagick
-            RES="android/app/src/main/res"
-            declare -A SIZES=(
-              ["mipmap-mdpi"]=48
-              ["mipmap-hdpi"]=72
-              ["mipmap-xhdpi"]=96
-              ["mipmap-xxhdpi"]=144
-              ["mipmap-xxxhdpi"]=192
-            )
-            for dir in "${!SIZES[@]}"; do
-              sz="${SIZES[$dir]}"
-              mkdir -p "$RES/$dir"
-              convert "$ICON_SRC" -resize "${sz}x${sz}!" "$RES/$dir/ic_launcher.png"
-              convert "$ICON_SRC" -resize "${sz}x${sz}!" "$RES/$dir/ic_launcher_round.png"
-              convert "$ICON_SRC" -resize "${sz}x${sz}!" "$RES/$dir/ic_launcher_foreground.png"
-            done
-          fi
+          mkdir -p assets
+          cp "$ICON_SRC" assets/icon.png
+          npm install --no-save --legacy-peer-deps @capacitor/assets || true
+          npx capacitor-assets generate --android --iconBackgroundColor '#ffffff' --iconBackgroundColorDark '#0f172a' || true
+
+          sudo apt-get update -qq && sudo apt-get install -y -qq imagemagick
+          RES="android/app/src/main/res"
+          rm -rf "$RES/mipmap-anydpi-v26"
+          declare -A SIZES=(
+            ["mipmap-mdpi"]=48
+            ["mipmap-hdpi"]=72
+            ["mipmap-xhdpi"]=96
+            ["mipmap-xxhdpi"]=144
+            ["mipmap-xxxhdpi"]=192
+          )
+          for dir in "${!SIZES[@]}"; do
+            sz="${SIZES[$dir]}"
+            mkdir -p "$RES/$dir"
+            convert "$ICON_SRC" -resize "${sz}x${sz}!" -alpha on "PNG32:$RES/$dir/ic_launcher.png"
+            convert "$ICON_SRC" -resize "${sz}x${sz}!" -alpha on "PNG32:$RES/$dir/ic_launcher_round.png"
+            convert "$ICON_SRC" -resize "${sz}x${sz}!" -alpha on "PNG32:$RES/$dir/ic_launcher_foreground.png"
+          done
+          ls -la "$RES"/mipmap-xxxhdpi/ic_launcher*.png
 
       - name: Build Debug APK
         run: |
