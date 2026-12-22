@@ -28,7 +28,8 @@ import {
   ArabicGoldBackdrop,
 } from './ArabicArchitectureDecor';
 import { FontSettingsControl } from './FontSettingsControl';
-import { SimultaneousToggle } from './SimultaneousToggle';
+import { SettingsModalContent } from './SettingsModalContent';
+import { StudySettings } from '../types/studySettings';
 
 interface TopicMenuProps {
   topics: TopicItem[];
@@ -37,8 +38,8 @@ interface TopicMenuProps {
   onFontChange: (name: string | null) => void;
   orientation: 'portrait' | 'landscape';
   onOrientationChange: (mode: 'portrait' | 'landscape') => void;
-  allowSimultaneous: boolean;
-  onAllowSimultaneousChange: (next: boolean) => void;
+  studySettings: StudySettings;
+  onStudySettingsChange: (next: StudySettings) => void;
   githubConfig: GitHubConfig;
   githubFiles: GitHubTopicFile[];
   githubListSource: 'api' | 'version.json' | null;
@@ -65,8 +66,8 @@ export function TopicMenu({
   onFontChange,
   orientation,
   onOrientationChange,
-  allowSimultaneous,
-  onAllowSimultaneousChange,
+  studySettings,
+  onStudySettingsChange,
   githubConfig,
   githubFiles,
   githubListSource,
@@ -821,10 +822,12 @@ export function TopicMenu({
         </div>
       )}
 
-      {/* پنجره تنظیمات برنامه (همزمانی معنا و نکته) */}
+      {/* پنجره تنظیمات کامل برنامه */}
       {showSettings && (
         <div
-          className="absolute inset-0 z-40 flex items-center justify-center bg-[#08153d]/60 p-3 backdrop-blur-[2px]"
+          className={`absolute inset-0 z-40 flex items-center justify-center bg-[#08153d]/60 backdrop-blur-[2px] ${
+            isLandscape ? 'p-1.5' : 'p-3'
+          }`}
           onClick={() => setShowSettings(false)}
         >
           <section
@@ -832,9 +835,17 @@ export function TopicMenu({
             aria-modal="true"
             aria-label="تنظیمات برنامه"
             onClick={(e) => e.stopPropagation()}
-            className="flex w-full max-w-sm flex-col overflow-hidden rounded-2xl bg-white text-[#16388f] shadow-2xl shadow-[#08153d]/45"
+            className={`flex w-full max-w-md flex-col overflow-hidden bg-white text-[#16388f] shadow-2xl shadow-[#08153d]/45 ${
+              isLandscape
+                ? 'h-[95%] max-h-[95%] rounded-xl'
+                : 'max-h-[88%] rounded-2xl'
+            }`}
           >
-            <div className="flex items-center justify-between gap-2 border-b border-[#dbe4f5] px-4 py-3">
+            <div
+              className={`flex shrink-0 items-center justify-between gap-2 border-b border-[#dbe4f5] ${
+                isLandscape ? 'px-3 py-1.5' : 'px-4 py-3'
+              }`}
+            >
               <h2 className="flex items-center gap-1.5 text-sm font-bold text-[#16388f] sm:text-base">
                 <Settings className="h-4 w-4 text-[#16388f]" aria-hidden="true" />
                 <span>تنظیمات</span>
@@ -849,10 +860,14 @@ export function TopicMenu({
               </button>
             </div>
 
-            <div className="p-4">
-              <SimultaneousToggle
-                enabled={allowSimultaneous}
-                onToggle={onAllowSimultaneousChange}
+            <div
+              className={`flex-1 min-h-0 overflow-y-auto overscroll-contain touch-pan-y ${
+                isLandscape ? 'p-2.5 pb-5' : 'p-3.5 pb-5'
+              }`}
+            >
+              <SettingsModalContent
+                settings={studySettings}
+                onChange={onStudySettingsChange}
               />
             </div>
           </section>

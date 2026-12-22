@@ -20,12 +20,16 @@ import {
   SolvedCallout,
   solveCalloutLayout,
 } from '../utils/calloutSolver';
+import {
+  StudySettings,
+  isDarkHexColor,
+} from '../types/studySettings';
 
 interface StudyViewProps {
   topic: TopicItem;
   initialSentenceIndex?: number;
   orientation?: 'portrait' | 'landscape';
-  allowSimultaneous: boolean;
+  settings: StudySettings;
   isBookmarked: (topicId: string, sentenceIndex: number) => boolean;
   onToggleBookmark: (topicId: string, sentenceIndex: number) => void;
   onProgressChange: (topicId: string, sentenceIndex: number) => void;
@@ -53,12 +57,22 @@ export function StudyView({
   topic,
   initialSentenceIndex = 0,
   orientation = 'portrait',
-  allowSimultaneous,
+  settings,
   isBookmarked,
   onToggleBookmark,
   onProgressChange,
   onBack,
 }: StudyViewProps) {
+  const {
+    allowSimultaneous,
+    meaningScrollable,
+    revealMode,
+    navPosition,
+    navSideLayout,
+    colors,
+  } = settings;
+  const isDarkBg = isDarkHexColor(colors.studyBg);
+
   const sentences = topic.sentences;
   const total = sentences.length;
   const safeInitial =
@@ -68,6 +82,7 @@ export function StudyView({
   const [selectedWordIdx, setSelectedWordIdx] = useState<number | null>(null);
   const [showMeaning, setShowMeaning] = useState(false);
   const [showNote, setShowNote] = useState(false);
+  const [touchStage, setTouchStage] = useState<'none' | 'meaning' | 'note'>('none');
   const [callouts, setCallouts] = useState<SolvedCallout[]>([]);
   const [stageSize, setStageSize] = useState({ width: 0, height: 0 });
   const [animSeed, setAnimSeed] = useState(0);
@@ -81,13 +96,18 @@ export function StudyView({
     red: null,
   });
 
+  const resetReveal = useCallback(() => {
+    setShowMeaning(false);
+    setShowNote(false);
+    setTouchStage('none');
+  }, []);
+
   useEffect(() => {
     setSentenceIndex(safeInitial);
     setSelectedWordIdx(null);
-    setShowMeaning(false);
-    setShowNote(false);
+    resetReveal();
     setCallouts([]);
-  }, [topic.id, safeInitial]);
+  }, [topic.id, safeInitial, resetReveal]);
 
   useEffect(() => {
     // اگر همزمانی غیرفعال شد و هر دو باز بودند، فقط معنا بماند
@@ -117,37 +137,33 @@ export function StudyView({
     if (sentenceIndex <= 0) return;
     setSentenceIndex(0);
     setSelectedWordIdx(null);
-    setShowMeaning(false);
-    setShowNote(false);
+    resetReveal();
     setCallouts([]);
-  }, [sentenceIndex]);
+  }, [sentenceIndex, resetReveal]);
 
   const goPrev = useCallback(() => {
     if (sentenceIndex <= 0) return;
     setSentenceIndex((prev) => prev - 1);
     setSelectedWordIdx(null);
-    setShowMeaning(false);
-    setShowNote(false);
+    resetReveal();
     setCallouts([]);
-  }, [sentenceIndex]);
+  }, [sentenceIndex, resetReveal]);
 
   const goNext = useCallback(() => {
     if (sentenceIndex >= total - 1) return;
     setSentenceIndex((prev) => prev + 1);
     setSelectedWordIdx(null);
-    setShowMeaning(false);
-    setShowNote(false);
+    resetReveal();
     setCallouts([]);
-  }, [sentenceIndex, total]);
+  }, [sentenceIndex, total, resetReveal]);
 
   const goLast = useCallback(() => {
     if (sentenceIndex >= total - 1) return;
     setSentenceIndex(total - 1);
     setSelectedWordIdx(null);
-    setShowMeaning(false);
-    setShowNote(false);
+    resetReveal();
     setCallouts([]);
-  }, [sentenceIndex, total]);
+  }, [sentenceIndex, total, resetReveal]);
 
   const handleToggleMeaning = () => {
     setShowMeaning((open) => {
@@ -167,6 +183,15 @@ export function StudyView({
         setShowMeaning(false);
       }
       return next;
+    });
+  };
+
+  // در حالت لمسی: لمس اول -> معنا | لمس دوم -> نکته | لمس بعدی -> دوباره معنا
+  const handleTouchAreaTap = () => {
+    setTouchStage((stage) => {
+      if (stage === 'none') return 'meaning';
+      if (stage === 'meaning') return hasNote ? 'note' : 'none';
+      return 'meaning';
     });
   };
 
@@ -364,7 +389,21 @@ export function StudyView({
 
   useLayoutEffect(() => {
     recalcAll();
-  }, [recalcAll, sentenceIndex, selectedWordIdx, showMeaning, showNote, allowSimultaneous, animSeed, orientation]);
+  }, [
+    recalcAll,
+    sentenceIndex,
+    selectedWordIdx,
+    showMeaning,
+    showNote,
+    touchStage,
+    revealMode,
+    navPosition,
+    navSideLayout,
+    meaningScrollable,
+    allowSimultaneous,
+    animSeed,
+    orientation,
+  ]);
 
   useEffect(() => {
     const stageEl = stageRef.current;
@@ -398,17 +437,188 @@ export function StudyView({
     }
   };
 
+  const displayMeaning =
+    revealMode === 'touch' ? touchStage === 'meaning' : showMeaning;
+  const displayNote =
+    hasNote && (revealMode === 'touch' ? touchStage === 'note' : showNote);
+  const compactReveal = revealMode === 'buttons' && allowSimultaneous;
+
+  const surfaceBorderClass = isDarkBg ? 'border-white/15' : 'border-[#dbe4f5]';
+  const navBtnClass = isDarkBg
+    ? 'inline-flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-md border border-white/20 bg-white/10 text-white transition-colors duration-150 hover:bg-white/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60 disabled:cursor-not-allowed disabled:opacity-35'
+    : 'inline-flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-md border border-[#dbe4f5] bg-white text-[#16388f] transition-colors duration-150 hover:bg-[#eef3fc] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#16388f] disabled:cursor-not-allowed disabled:opacity-35';
+  const headerIconBtnClass = isDarkBg
+    ? 'inline-flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-md border border-white/20 bg-white/10 text-white transition-colors duration-150 hover:bg-white/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60'
+    : 'inline-flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-md border border-[#dbe4f5] bg-white text-[#4560a3] transition-colors duration-150 hover:bg-[#f2f6fd] hover:text-[#16388f] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#16388f]';
+
+  const scrollBoxClass = meaningScrollable
+    ? orientation === 'landscape'
+      ? 'max-h-[108px] overflow-y-auto overscroll-contain touch-pan-y'
+      : 'max-h-[28vh] overflow-y-auto overscroll-contain touch-pan-y'
+    : 'overflow-visible';
+
+  const renderRevealContent = (interactiveTouch: boolean) => {
+    const hasVisibleText = displayMeaning || displayNote;
+    const textBlock = hasVisibleText ? (
+      <div className="callout-enter space-y-0.5 text-center">
+        {displayMeaning && currentSentence && (
+          <p
+            style={{ color: colors.meaningText }}
+            className={
+              compactReveal
+                ? 'text-xs font-semibold leading-snug sm:text-sm'
+                : 'text-base font-bold leading-relaxed sm:text-lg md:text-xl'
+            }
+          >
+            {currentSentence.meaning}
+          </p>
+        )}
+        {displayNote && currentSentence?.note?.trim() && (
+          <p
+            style={{ color: colors.noteText }}
+            className={
+              compactReveal
+                ? 'text-[11px] font-normal leading-snug sm:text-xs'
+                : 'text-[15px] font-semibold leading-relaxed sm:text-base md:text-lg'
+            }
+          >
+            {currentSentence.note.trim()}
+          </p>
+        )}
+      </div>
+    ) : null;
+
+    if (interactiveTouch) {
+      return (
+        <div
+          role="button"
+          tabIndex={0}
+          onClick={handleTouchAreaTap}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              handleTouchAreaTap();
+            }
+          }}
+          aria-label="نمایش معنا یا نکته"
+          className={`flex min-h-[46px] w-full cursor-pointer select-none flex-col items-center justify-center rounded-lg px-2 py-1 transition-colors focus-visible:outline-none focus-visible:ring-2 ${
+            isDarkBg ? 'focus-visible:ring-white/40' : 'focus-visible:ring-[#16388f]/25'
+          } ${scrollBoxClass}`}
+        >
+          {textBlock}
+        </div>
+      );
+    }
+
+    if (!textBlock) return null;
+    return <div className={`w-full px-2 ${scrollBoxClass}`}>{textBlock}</div>;
+  };
+
+  const firstBtn = (
+    <button
+      type="button"
+      onClick={goFirst}
+      disabled={sentenceIndex === 0}
+      aria-label="اولین جمله"
+      title="اولین جمله"
+      className={navBtnClass}
+    >
+      <ChevronsRight className="h-4 w-4" aria-hidden="true" />
+    </button>
+  );
+
+  const prevBtn = (
+    <button
+      type="button"
+      onClick={goPrev}
+      disabled={sentenceIndex === 0}
+      aria-label="جمله قبلی"
+      title="قبلی"
+      className={navBtnClass}
+    >
+      <ChevronRight className="h-4 w-4" aria-hidden="true" />
+    </button>
+  );
+
+  const nextBtn = (
+    <button
+      type="button"
+      onClick={goNext}
+      disabled={sentenceIndex >= total - 1}
+      aria-label="جمله بعدی"
+      title="بعدی"
+      className={navBtnClass}
+    >
+      <ChevronLeft className="h-4 w-4" aria-hidden="true" />
+    </button>
+  );
+
+  const lastBtn = (
+    <button
+      type="button"
+      onClick={goLast}
+      disabled={sentenceIndex >= total - 1}
+      aria-label="آخرین جمله"
+      title="آخرین جمله"
+      className={navBtnClass}
+    >
+      <ChevronsLeft className="h-4 w-4" aria-hidden="true" />
+    </button>
+  );
+
+  const meaningNoteButtons = (
+    <div className="mx-0.5 flex items-center gap-1.5 sm:mx-2 sm:gap-2">
+      <button
+        type="button"
+        onClick={handleToggleMeaning}
+        aria-expanded={showMeaning}
+        className={`inline-flex min-h-[38px] cursor-pointer items-center justify-center whitespace-nowrap rounded-lg px-5 py-1.5 text-sm font-semibold transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#991b1b] sm:px-6 ${
+          showMeaning
+            ? 'border border-[#b91c1c]/40 bg-[#fef2f2] text-[#991b1b]'
+            : 'bg-[#16388f] text-white hover:bg-[#1e48b3]'
+        }`}
+      >
+        معنا
+      </button>
+
+      <button
+        type="button"
+        onClick={handleToggleNote}
+        disabled={!hasNote}
+        aria-expanded={showNote && hasNote}
+        title={hasNote ? 'نمایش نکته' : 'نکته‌ای ثبت نشده'}
+        className={`inline-flex min-h-[38px] cursor-pointer items-center justify-center whitespace-nowrap rounded-lg px-4 py-1.5 text-sm font-semibold transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1e48b3] disabled:cursor-not-allowed disabled:opacity-35 sm:px-5 ${
+          showNote && hasNote
+            ? 'border border-[#1e48b3]/45 bg-[#eef3fc] text-[#1e48b3]'
+            : 'border border-[#b9c8e8] bg-white text-[#1e48b3] hover:bg-[#eef3fc]'
+        }`}
+      >
+        نکته
+      </button>
+    </div>
+  );
+
   return (
-    <div className="flex h-full flex-col overflow-hidden bg-white text-[#16388f]">
-      {/* نوار بالای فشرده با متن آبی لاجوردی */}
-      <header className="shrink-0 border-b border-[#dbe4f5] bg-white px-2.5 py-2 sm:px-5">
+    <div
+      style={{ backgroundColor: colors.studyBg }}
+      className={`flex h-full flex-col overflow-hidden ${
+        isDarkBg ? 'text-white' : 'text-[#16388f]'
+      }`}
+    >
+      {/* نوار بالای فشرده */}
+      <header
+        className={`shrink-0 border-b px-2.5 py-2 sm:px-5 ${surfaceBorderClass}`}
+        style={{
+          backgroundColor: isDarkBg ? 'rgba(255,255,255,0.04)' : colors.studyBg,
+        }}
+      >
         <div className="mx-auto flex max-w-7xl items-center justify-between gap-2">
           <button
             type="button"
             onClick={onBack}
             aria-label="بازگشت به موضوعات"
             title="بازگشت به موضوعات"
-            className="inline-flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-md border border-[#dbe4f5] bg-white text-[#4560a3] transition-colors duration-150 hover:bg-[#f2f6fd] hover:text-[#16388f] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#16388f]"
+            className={headerIconBtnClass}
           >
             <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
           </button>
@@ -419,20 +629,35 @@ export function StudyView({
                 {topic.icon}
               </span>
             )}
-            <span className="font-arabic truncate text-lg font-bold text-[#16388f] sm:text-xl">
+            <span
+              className={`font-arabic truncate text-lg font-bold sm:text-xl ${
+                isDarkBg ? 'text-white' : 'text-[#16388f]'
+              }`}
+            >
               {topic.title}
             </span>
             {topic.level && (
-              <span className="shrink-0 text-xs font-medium text-[#647bb3]">
+              <span
+                className={`shrink-0 text-xs font-medium ${
+                  isDarkBg ? 'text-white/70' : 'text-[#647bb3]'
+                }`}
+              >
                 {topic.level}
               </span>
             )}
             {total > 0 && (
               <>
-                <span className="text-[#c1d0ed]" aria-hidden="true">
+                <span
+                  className={isDarkBg ? 'text-white/30' : 'text-[#c1d0ed]'}
+                  aria-hidden="true"
+                >
                   ·
                 </span>
-                <span className="shrink-0 text-xs font-semibold text-[#4560a3] tabular-nums">
+                <span
+                  className={`shrink-0 text-xs font-semibold tabular-nums ${
+                    isDarkBg ? 'text-white/85' : 'text-[#4560a3]'
+                  }`}
+                >
                   {toPersianDigits(sentenceIndex + 1)} از {toPersianDigits(total)}
                 </span>
               </>
@@ -449,7 +674,9 @@ export function StudyView({
             className={`inline-flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-lg border transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#16388f] disabled:cursor-not-allowed disabled:opacity-40 ${
               bookmarked
                 ? 'border-[#d97706]/50 bg-[#fffbeb] text-[#b45309] hover:bg-[#fef3c7]'
-                : 'border-[#dbe4f5] bg-white text-[#4560a3] hover:bg-[#f2f6fd] hover:text-[#16388f]'
+                : isDarkBg
+                  ? 'border-white/20 bg-white/10 text-white hover:bg-white/20'
+                  : 'border-[#dbe4f5] bg-white text-[#4560a3] hover:bg-[#f2f6fd] hover:text-[#16388f]'
             }`}
           >
             <Bookmark
@@ -645,10 +872,15 @@ export function StudyView({
                       lang="ar"
                       aria-pressed={isSelected}
                       onClick={() => handleWordClick(idx)}
-                      className={`font-arabic cursor-pointer whitespace-nowrap rounded-md px-[0.11em] py-[0.06em] font-semibold leading-[1.68] transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#16388f] ${
+                      style={{ color: colors.arabicText }}
+                      className={`font-arabic cursor-pointer whitespace-nowrap rounded-md px-[0.11em] py-[0.06em] font-semibold leading-[1.68] transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 ${
                         isSelected
-                          ? 'bg-[#eef3fc] text-[#16388f] ring-1 ring-[#16388f]/30'
-                          : 'text-[#16388f] hover:bg-[#f2f6fd]'
+                          ? isDarkBg
+                            ? 'bg-white/15 ring-1 ring-white/35 focus-visible:ring-white/60'
+                            : 'bg-[#eef3fc] ring-1 ring-[#16388f]/30 focus-visible:ring-[#16388f]'
+                          : isDarkBg
+                            ? 'hover:bg-white/10 focus-visible:ring-white/60'
+                            : 'hover:bg-[#f2f6fd] focus-visible:ring-[#16388f]'
                       }`}
                     >
                       {displayWord}
@@ -659,116 +891,69 @@ export function StudyView({
             </div>
           </main>
 
-          {/* نوار پایین ثابت: اولین، قبلی، معنا، نکته، بعدی، آخرین */}
-          <footer className="shrink-0 border-t border-[#dbe4f5] bg-[#f8faff] px-3 py-1.5 sm:px-5 sm:py-2">
-            <div className="mx-auto flex max-w-5xl flex-col items-center gap-1">
-              {(showMeaning || (showNote && hasNote)) && (
-                <div
-                  className={`callout-enter w-full overflow-y-auto space-y-0.5 px-2 text-center ${
-                    orientation === 'landscape' ? 'max-h-[108px]' : 'max-h-[28vh]'
-                  }`}
-                >
-                  {showMeaning && (
-                    <p
-                      className={
-                        allowSimultaneous
-                          ? 'text-xs font-semibold leading-snug text-[#991b1b] sm:text-sm'
-                          : 'text-base font-bold leading-relaxed text-[#991b1b] sm:text-lg md:text-xl'
-                      }
-                    >
-                      {currentSentence.meaning}
-                    </p>
-                  )}
-                  {showNote && hasNote && (
-                    <p
-                      className={
-                        allowSimultaneous
-                          ? 'text-[11px] font-normal leading-snug text-[#4f72b8] sm:text-xs'
-                          : 'text-[15px] font-semibold leading-relaxed text-[#1e48b3] sm:text-base md:text-lg'
-                      }
-                    >
-                      {currentSentence.note?.trim()}
-                    </p>
-                  )}
+          {/* نوار پایین: قابل تنظیم در وسط یا کناره‌ها (افقی/عمودی) و حالت دکمه‌ای یا لمسی */}
+          <footer
+            className={`shrink-0 border-t px-2.5 py-1.5 sm:px-5 sm:py-2 ${surfaceBorderClass}`}
+            style={{
+              backgroundColor: isDarkBg
+                ? 'rgba(255,255,255,0.05)'
+                : 'rgba(248,250,255,0.88)',
+            }}
+          >
+            {navPosition === 'center' ? (
+              <div className="mx-auto flex max-w-5xl flex-col items-center gap-1">
+                {renderRevealContent(revealMode === 'touch')}
+
+                <div className="flex w-full items-center justify-center gap-1.5 sm:gap-2.5">
+                  {firstBtn}
+                  {prevBtn}
+                  {revealMode === 'buttons' && meaningNoteButtons}
+                  {nextBtn}
+                  {lastBtn}
                 </div>
-              )}
-
-              <div className="flex w-full items-center justify-center gap-1.5 sm:gap-2.5">
-                <button
-                  type="button"
-                  onClick={goFirst}
-                  disabled={sentenceIndex === 0}
-                  aria-label="اولین جمله"
-                  title="اولین جمله"
-                  className="inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-md border border-[#dbe4f5] bg-white text-[#16388f] transition-colors duration-150 hover:bg-[#eef3fc] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#16388f] disabled:cursor-not-allowed disabled:opacity-35"
-                >
-                  <ChevronsRight className="h-4 w-4" aria-hidden="true" />
-                </button>
-
-                <button
-                  type="button"
-                  onClick={goPrev}
-                  disabled={sentenceIndex === 0}
-                  aria-label="جمله قبلی"
-                  title="قبلی"
-                  className="inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-md border border-[#dbe4f5] bg-white text-[#16388f] transition-colors duration-150 hover:bg-[#eef3fc] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#16388f] disabled:cursor-not-allowed disabled:opacity-35"
-                >
-                  <ChevronRight className="h-4 w-4" aria-hidden="true" />
-                </button>
-
-                <div className="mx-0.5 flex items-center gap-1.5 sm:mx-2 sm:gap-2">
-                  <button
-                    type="button"
-                    onClick={handleToggleMeaning}
-                    aria-expanded={showMeaning}
-                    className={`inline-flex min-h-[38px] cursor-pointer items-center justify-center whitespace-nowrap rounded-lg px-5 py-1.5 text-sm font-semibold transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#991b1b] sm:px-6 ${
-                      showMeaning
-                        ? 'border border-[#b91c1c]/40 bg-[#fef2f2] text-[#991b1b]'
-                        : 'bg-[#16388f] text-white hover:bg-[#1e48b3]'
-                    }`}
-                  >
-                    معنا
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={handleToggleNote}
-                    disabled={!hasNote}
-                    aria-expanded={showNote && hasNote}
-                    title={hasNote ? 'نمایش نکته' : 'نکته‌ای ثبت نشده'}
-                    className={`inline-flex min-h-[38px] cursor-pointer items-center justify-center whitespace-nowrap rounded-lg px-4 py-1.5 text-sm font-semibold transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1e48b3] disabled:cursor-not-allowed disabled:opacity-35 sm:px-5 ${
-                      showNote && hasNote
-                        ? 'border border-[#1e48b3]/45 bg-[#eef3fc] text-[#1e48b3]'
-                        : 'border border-[#b9c8e8] bg-white text-[#1e48b3] hover:bg-[#eef3fc]'
-                    }`}
-                  >
-                    نکته
-                  </button>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={goNext}
-                  disabled={sentenceIndex >= total - 1}
-                  aria-label="جمله بعدی"
-                  title="بعدی"
-                  className="inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-md border border-[#dbe4f5] bg-white text-[#16388f] transition-colors duration-150 hover:bg-[#eef3fc] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#16388f] disabled:cursor-not-allowed disabled:opacity-35"
-                >
-                  <ChevronLeft className="h-4 w-4" aria-hidden="true" />
-                </button>
-
-                <button
-                  type="button"
-                  onClick={goLast}
-                  disabled={sentenceIndex >= total - 1}
-                  aria-label="آخرین جمله"
-                  title="آخرین جمله"
-                  className="inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-md border border-[#dbe4f5] bg-white text-[#16388f] transition-colors duration-150 hover:bg-[#eef3fc] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#16388f] disabled:cursor-not-allowed disabled:opacity-35"
-                >
-                  <ChevronsLeft className="h-4 w-4" aria-hidden="true" />
-                </button>
               </div>
-            </div>
+            ) : (
+              <div className="mx-auto flex w-full max-w-5xl items-center justify-between gap-2">
+                {/* سمت راست (RTL start): اولین و قبلی */}
+                <div
+                  className={
+                    navSideLayout === 'vertical'
+                      ? 'flex shrink-0 flex-col items-center gap-1'
+                      : 'flex shrink-0 flex-row items-center gap-1.5'
+                  }
+                >
+                  {navSideLayout === 'vertical' ? (
+                    <>
+                      {prevBtn}
+                      {firstBtn}
+                    </>
+                  ) : (
+                    <>
+                      {firstBtn}
+                      {prevBtn}
+                    </>
+                  )}
+                </div>
+
+                {/* وسط: بخش معنا و نکته یا ناحیه لمسی نامرئی */}
+                <div className="flex min-w-0 flex-1 flex-col items-center justify-center gap-1">
+                  {renderRevealContent(revealMode === 'touch')}
+                  {revealMode === 'buttons' && meaningNoteButtons}
+                </div>
+
+                {/* سمت چپ (RTL end): بعدی و آخرین */}
+                <div
+                  className={
+                    navSideLayout === 'vertical'
+                      ? 'flex shrink-0 flex-col items-center gap-1'
+                      : 'flex shrink-0 flex-row items-center gap-1.5'
+                  }
+                >
+                  {nextBtn}
+                  {lastBtn}
+                </div>
+              </div>
+            )}
           </footer>
         </>
       ) : (

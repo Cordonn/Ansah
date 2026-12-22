@@ -21,23 +21,19 @@ import {
   normalizeGitHubConfig,
   normalizeWordsFromSentence,
 } from './utils/githubTopics';
+import {
+  StudySettings,
+  loadStudySettings,
+  saveStudySettings,
+} from './types/studySettings';
 
 const TOPICS_STORAGE_KEY = 'arabic_learning_topics_v1';
 const BOOKMARKS_STORAGE_KEY = 'arabic_learning_bookmarks_v1';
 const PROGRESS_STORAGE_KEY = 'arabic_learning_progress_v1';
 const GITHUB_CONFIG_STORAGE_KEY = 'arabic_learning_github_cfg_v1';
 const ORIENTATION_STORAGE_KEY = 'ansah_orientation_v1';
-const SIMULTANEOUS_STORAGE_KEY = 'ansah_simultaneous_meaning_note_v1';
 
 export type AppOrientation = 'portrait' | 'landscape';
-
-function loadSimultaneousMeaningAndNote(): boolean {
-  try {
-    return window.localStorage.getItem(SIMULTANEOUS_STORAGE_KEY) === 'true';
-  } catch {
-    return false;
-  }
-}
 
 function getViewportSize(): { width: number; height: number } {
   if (typeof window === 'undefined') {
@@ -257,8 +253,8 @@ export default function App() {
   const [orientation, setOrientation] = useState<AppOrientation>(() =>
     loadOrientation()
   );
-  const [allowSimultaneous, setAllowSimultaneous] = useState<boolean>(() =>
-    loadSimultaneousMeaningAndNote()
+  const [studySettings, setStudySettings] = useState<StudySettings>(() =>
+    loadStudySettings()
   );
   const [viewport, setViewport] = useState(() => getViewportSize());
 
@@ -269,15 +265,8 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    try {
-      window.localStorage.setItem(
-        SIMULTANEOUS_STORAGE_KEY,
-        String(allowSimultaneous)
-      );
-    } catch {
-      // Ignore storage quota errors
-    }
-  }, [allowSimultaneous]);
+    saveStudySettings(studySettings);
+  }, [studySettings]);
 
   useEffect(() => {
     const updateViewport = () => {
@@ -544,7 +533,7 @@ export default function App() {
             topic={activeTopic}
             initialSentenceIndex={initialSentenceIndex}
             orientation={orientation}
-            allowSimultaneous={allowSimultaneous}
+            settings={studySettings}
             isBookmarked={isBookmarked}
             onToggleBookmark={toggleBookmark}
             onProgressChange={handleProgressChange}
@@ -558,8 +547,8 @@ export default function App() {
             onFontChange={setActiveFontName}
             orientation={orientation}
             onOrientationChange={setOrientation}
-            allowSimultaneous={allowSimultaneous}
-            onAllowSimultaneousChange={setAllowSimultaneous}
+            studySettings={studySettings}
+            onStudySettingsChange={setStudySettings}
             githubConfig={githubConfig}
             githubFiles={githubFiles}
             githubListSource={githubListSource}
