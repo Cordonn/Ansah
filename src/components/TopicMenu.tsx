@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   Bookmark,
   Check,
@@ -18,15 +18,28 @@ import {
 } from '../data/topics';
 import {
   fetchGitHubTopicFile,
-  fetchGitHubTopicList,
   normalizeGitHubConfig,
 } from '../utils/githubTopics';
+import {
+  ArabicBottomMural,
+  ArabicGoldBackdrop,
+} from './ArabicArchitectureDecor';
+import ansahIcon from '../assets/images/ansah_palm_icon_1797942316496.jpg';
 
 interface TopicMenuProps {
   topics: TopicItem[];
   bookmarks: BookmarkRef[];
   progress: Record<string, number>;
   githubConfig: GitHubConfig;
+  githubFiles: GitHubTopicFile[];
+  githubListSource: 'api' | 'version.json' | null;
+  loadingGithubList: boolean;
+  githubListError: string;
+  onRefreshGitHubFiles: (overrideCfg?: GitHubConfig) => Promise<{
+    files: GitHubTopicFile[];
+    source: 'api' | 'version.json' | null;
+    error: string;
+  }>;
   onUpdateGitHubConfig: (cfg: GitHubConfig) => void;
   onAddTopics: (incoming: TopicItem[]) => void;
   onDeleteTopic: (topicId: string) => void;
@@ -42,6 +55,11 @@ export function TopicMenu({
   bookmarks,
   progress,
   githubConfig,
+  githubFiles,
+  githubListSource,
+  loadingGithubList,
+  githubListError,
+  onRefreshGitHubFiles,
   onUpdateGitHubConfig,
   onAddTopics,
   onDeleteTopic,
@@ -55,78 +73,46 @@ export function TopicMenu({
   // کشوی بازشونده دریافت موضوع از GitHub
   const [showDrawer, setShowDrawer] = useState(false);
   const [repoInput, setRepoInput] = useState(githubConfig.repo);
-  const [branchInput, setBranchInput] = useState(githubConfig.branch || 'main');
-  const [folderInput, setFolderInput] = useState(githubConfig.folder || 'موضوعات');
-  const [files, setFiles] = useState<GitHubTopicFile[]>([]);
-  const [listSource, setListSource] = useState<'api' | 'version.json' | null>(null);
-  const [loadingList, setLoadingList] = useState(false);
+  const [branchInput, setBranchInput] = useState(githubConfig.branch);
+  const [folderInput, setFolderInput] = useState(githubConfig.folder);
   const [pullingFile, setPullingFile] = useState<string | null>(null);
-  const [drawerError, setDrawerError] = useState('');
+  const [pullError, setPullError] = useState('');
   const [drawerNotice, setDrawerNotice] = useState('');
 
   const repoInputRef = useRef<HTMLInputElement | null>(null);
 
-  const loadFilesList = useCallback(
-    async (overrideCfg?: GitHubConfig) => {
-      const cfg = normalizeGitHubConfig(
-        overrideCfg ?? {
-          repo: repoInput,
-          branch: branchInput,
-          folder: folderInput,
-        }
-      );
+  useEffect(() => {
+    setRepoInput(githubConfig.repo);
+    setBranchInput(githubConfig.branch);
+    setFolderInput(githubConfig.folder);
+  }, [githubConfig.repo, githubConfig.branch, githubConfig.folder]);
 
-      setRepoInput(cfg.repo);
-      setBranchInput(cfg.branch);
-      setFolderInput(cfg.folder);
-      onUpdateGitHubConfig(cfg);
-
-      if (!cfg.repo) {
-        setDrawerError('آدرس مخزن GitHub را وارد کنید (مثلاً user/repo).');
-        setFiles([]);
-        setListSource(null);
-        repoInputRef.current?.focus();
-        return;
+  const loadFilesList = async (overrideCfg?: GitHubConfig) => {
+    const cfg = normalizeGitHubConfig(
+      overrideCfg ?? {
+        repo: repoInput,
+        branch: branchInput,
+        folder: folderInput,
       }
+    );
 
-      setLoadingList(true);
-      setDrawerError('');
-      setDrawerNotice('');
+    setRepoInput(cfg.repo);
+    setBranchInput(cfg.branch);
+    setFolderInput(cfg.folder);
+    setPullError('');
+    setDrawerNotice('');
 
-      try {
-        const res = await fetchGitHubTopicList(cfg);
-        setFiles(res.files);
-        setListSource(res.source);
-        if (res.files.length === 0) {
-          setDrawerNotice(`فایل JSON در پوشه «${cfg.folder}» پیدا نشد.`);
-        }
-      } catch (err) {
-        setFiles([]);
-        setListSource(null);
-        setDrawerError(
-          err instanceof Error ? err.message : 'دریافت فهرست فایل‌ها ناموفق بود.'
-        );
-      } finally {
-        setLoadingList(false);
-      }
-    },
-    [branchInput, folderInput, onUpdateGitHubConfig, repoInput]
-  );
+    const res = await onRefreshGitHubFiles(cfg);
+    if (!res.error && res.files.length === 0) {
+      setDrawerNotice(`پوشه «${cfg.folder}» در مخزن «${cfg.repo}» خالی است.`);
+    }
+  };
 
   const handleToggleDrawer = () => {
     const nextOpen = !showDrawer;
     setShowDrawer(nextOpen);
-    if (nextOpen) {
-      const cfg = normalizeGitHubConfig({
-        repo: repoInput,
-        branch: branchInput,
-        folder: folderInput,
-      });
-      if (cfg.repo) {
-        void loadFilesList(cfg);
-      } else {
-        setTimeout(() => repoInputRef.current?.focus(), 60);
-      }
+    if (nextOpen && githubFiles.length === 0 && !loadingGithubList && !githubListError) {
+      void loadFilesList();
     }
   };
 
@@ -139,7 +125,7 @@ export function TopicMenu({
     onUpdateGitHubConfig(cfg);
 
     setPullingFile(file.name);
-    setDrawerError('');
+    setPullError('');
     setDrawerNotice('');
 
     try {
@@ -149,13 +135,19 @@ export function TopicMenu({
         `«${file.name.replace(/\.json$/i, '')}» دریافت شد و به بالای فهرست اضافه شد.`
       );
     } catch (err) {
-      setDrawerError(
+      setPullError(
         err instanceof Error ? err.message : `خطا در دریافت فایل «${file.name}».`
       );
     } finally {
       setPullingFile(null);
     }
   };
+
+  const activeError = pullError || githubListError;
+  const emptyFolderNotice =
+    !loadingGithubList && !activeError && githubFiles.length === 0
+      ? drawerNotice || `پوشه «${githubConfig.folder}» خالی است یا هنوز فایل JSON ندارد.`
+      : '';
 
   const resolvedBookmarks = bookmarks
     .map((ref) => {
@@ -175,39 +167,52 @@ export function TopicMenu({
 
   return (
     <div
-      className="min-h-screen w-full"
+      className="relative flex min-h-screen w-full flex-col overflow-x-hidden"
       style={{
         background: 'linear-gradient(160deg, #10245c 0%, #17347f 55%, #1e439c 100%)',
       }}
     >
-      <div className="mx-auto max-w-6xl px-5 py-8 sm:px-8 sm:py-12">
+      <ArabicGoldBackdrop />
+
+      <div className="relative z-10 mx-auto w-full max-w-6xl flex-1 px-5 pt-8 pb-4 sm:px-8 sm:pt-12">
         {/* نوار بالای صفحه شامل کشوی بازشونده کشیدن موضوع از GitHub */}
         <header className="mb-8 text-center text-white sm:mb-10">
-          <div className="mb-5 flex flex-wrap items-center justify-center gap-3">
+          <div className="mb-6 flex flex-wrap items-center justify-center gap-3">
             <button
               type="button"
               onClick={handleToggleDrawer}
               aria-expanded={showDrawer}
-              className="inline-flex min-h-[42px] cursor-pointer items-center gap-2 whitespace-nowrap rounded-lg border border-white/30 bg-white/14 px-4 py-2 text-sm font-semibold text-white transition-colors duration-150 hover:bg-white/22 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-300"
+              className="inline-flex min-h-[42px] cursor-pointer items-center gap-2 whitespace-nowrap rounded-lg border border-[#d8b44c]/45 bg-white/12 px-4 py-2 text-sm font-semibold text-white transition-colors duration-150 hover:border-[#d8b44c]/75 hover:bg-white/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d8b44c]/70"
             >
               <ChevronDown
-                className={`h-4 w-4 shrink-0 transition-transform duration-200 ${
+                className={`h-4 w-4 shrink-0 text-[#f0d88b] transition-transform duration-200 ${
                   showDrawer ? 'rotate-180' : ''
                 }`}
                 aria-hidden="true"
               />
               <span>کشیدن موضوع از GitHub</span>
+              {loadingGithubList && (
+                <Loader2
+                  className="h-3.5 w-3.5 animate-spin text-[#f0d88b]"
+                  aria-hidden="true"
+                />
+              )}
+              {!loadingGithubList && githubFiles.length > 0 && (
+                <span className="text-xs font-normal text-[#f0d88b] tabular-nums">
+                  ({toPersianDigits(githubFiles.length)})
+                </span>
+              )}
             </button>
 
             <button
               type="button"
               onClick={() => setShowBookmarks((open) => !open)}
               aria-expanded={showBookmarks}
-              className="inline-flex min-h-[42px] cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg border border-white/25 bg-white/10 px-3.5 py-2 text-sm font-medium text-white transition-colors duration-150 hover:bg-white/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-300"
+              className="inline-flex min-h-[42px] cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#d8b44c]/35 bg-white/10 px-3.5 py-2 text-sm font-medium text-white transition-colors duration-150 hover:border-[#d8b44c]/65 hover:bg-white/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d8b44c]/70"
             >
               <Bookmark
                 className={`h-4 w-4 shrink-0 ${
-                  resolvedBookmarks.length > 0 ? 'fill-amber-400 text-amber-300' : ''
+                  resolvedBookmarks.length > 0 ? 'fill-amber-400 text-amber-300' : 'text-[#f0d88b]'
                 }`}
                 aria-hidden="true"
               />
@@ -217,11 +222,25 @@ export function TopicMenu({
             </button>
           </div>
 
-          <h1 className="text-3xl font-bold tracking-tight sm:text-4xl [text-wrap:balance]">
-            آموزش زبان عربی
+          <div className="mb-3 flex justify-center">
+            <img
+              src={ansahIcon}
+              alt="نشان انسه"
+              className="h-20 w-20 rounded-2xl border border-[#d8b44c]/65 object-cover shadow-lg shadow-[#08153d]/45 sm:h-24 sm:w-24"
+            />
+          </div>
+
+          <h1 className="font-arabic text-4xl font-bold tracking-tight text-white sm:text-5xl [text-wrap:balance]">
+            انسه
           </h1>
-          <div className="mt-2.5 text-sm text-white/75 tabular-nums">
-            {toPersianDigits(topics.length)} موضوع ذخیره‌شده
+          <div className="mt-2 flex items-center justify-center gap-2 text-sm text-white/80 tabular-nums">
+            <span>{toPersianDigits(topics.length)} موضوع ذخیره‌شده</span>
+            <span className="text-[#d8b44c]/70" aria-hidden="true">
+              ·
+            </span>
+            <span dir="ltr" className="text-xs text-[#f0d88b]/90">
+              {githubConfig.repo}
+            </span>
           </div>
         </header>
 
@@ -262,7 +281,7 @@ export function TopicMenu({
                   dir="ltr"
                   value={repoInput}
                   onChange={(e) => setRepoInput(e.target.value)}
-                  placeholder="username/repo"
+                  placeholder="Cordonn/Ansah"
                   className="h-10 rounded-lg border border-[#cddaf2] bg-[#f8faff] px-3 text-left text-sm text-[#16388f] placeholder:text-[#8699c6] focus:border-[#16388f] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#16388f]/20"
                 />
               </label>
@@ -293,10 +312,10 @@ export function TopicMenu({
               <div className="flex items-end sm:col-span-2">
                 <button
                   type="submit"
-                  disabled={loadingList}
+                  disabled={loadingGithubList}
                   className="inline-flex h-10 w-full cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-lg bg-[#16388f] px-3 text-sm font-semibold text-white transition-colors hover:bg-[#1e48b3] disabled:cursor-not-allowed disabled:opacity-60"
                 >
-                  {loadingList ? (
+                  {loadingGithubList ? (
                     <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
                   ) : (
                     <RefreshCw className="h-4 w-4" aria-hidden="true" />
@@ -306,33 +325,46 @@ export function TopicMenu({
               </div>
             </form>
 
-            {drawerError && (
+            {activeError && (
               <p className="mt-4 rounded-lg border border-[#fecaca] bg-[#fef2f2] px-3.5 py-2.5 text-sm text-[#991b1b]">
-                {drawerError}
+                {activeError}
               </p>
             )}
 
-            {drawerNotice && !drawerError && (
+            {!activeError && drawerNotice && githubFiles.length > 0 && (
               <p className="mt-4 rounded-lg border border-[#bbf7d0] bg-[#f0fdf4] px-3.5 py-2.5 text-sm text-[#166534]">
                 {drawerNotice}
               </p>
             )}
 
-            {files.length > 0 && (
+            {!activeError && emptyFolderNotice && (
+              <p className="mt-4 rounded-lg border border-[#e5d292] bg-[#fffbeb] px-3.5 py-2.5 text-sm text-[#854d0e]">
+                {emptyFolderNotice}
+              </p>
+            )}
+
+            {loadingGithubList && githubFiles.length === 0 && (
+              <div className="mt-5 flex items-center justify-center gap-2 py-4 text-sm text-[#4560a3]">
+                <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                <span>در حال دریافت خودکار فهرست از GitHub...</span>
+              </div>
+            )}
+
+            {githubFiles.length > 0 && (
               <div className="mt-5">
                 <div className="mb-2.5 flex items-center justify-between text-xs text-[#546ba3]">
                   <span>
-                    {toPersianDigits(files.length)} فایل آماده دریافت
+                    {toPersianDigits(githubFiles.length)} فایل آماده دریافت
                   </span>
-                  {listSource && (
+                  {githubListSource && (
                     <span dir="ltr">
-                      {listSource === 'api' ? 'GitHub API' : 'version.json'}
+                      {githubListSource === 'api' ? 'GitHub API' : 'version.json'}
                     </span>
                   )}
                 </div>
 
                 <ul className="divide-y divide-[#e6edf9] rounded-xl border border-[#dbe4f5] bg-[#f8faff]">
-                  {files.map((file) => {
+                  {githubFiles.map((file) => {
                     const alreadyPulled = topics.some(
                       (t) => t.sourceFile === file.name
                     );
@@ -578,27 +610,38 @@ export function TopicMenu({
 
         {/* فهرست موضوعات دریافت‌شده از GitHub */}
         {topics.length === 0 ? (
-          <main className="mx-auto max-w-xl rounded-2xl bg-white/95 px-6 py-12 text-center text-[#16388f] shadow-xl shadow-[#08153d]/25">
+          <main className="mx-auto max-w-xl rounded-2xl border border-[#d8b44c]/40 bg-white/96 px-6 py-10 text-center text-[#16388f] shadow-xl shadow-[#08153d]/25">
             <h2 className="text-xl font-bold text-[#16388f]">
               هنوز موضوعی دریافت نشده است
             </h2>
             <p className="mt-3 text-sm leading-8 text-[#4560a3]">
-              روی دکمه «کشیدن موضوع از GitHub» در بالای صفحه بزنید، آدرس مخزن خود را وارد کنید و فایل‌های JSON پوشه «موضوعات» را دریافت کنید.
+              فهرست فایل‌های JSON به‌صورت خودکار از مخزن{' '}
+              <span dir="ltr" className="font-semibold text-[#16388f]">
+                {githubConfig.repo}
+              </span>{' '}
+              (پوشه «{githubConfig.folder}») بررسی می‌شود. روی دکمه زیر بزنید و موضوع دلخواه را بکشید.
             </p>
+            {githubListError && (
+              <p className="mt-3 rounded-lg border border-[#fecaca] bg-[#fef2f2] px-3.5 py-2 text-xs text-[#991b1b]">
+                {githubListError}
+              </p>
+            )}
             <button
               type="button"
               onClick={() => {
                 setShowDrawer(true);
-                if (repoInput.trim()) {
+                if (githubFiles.length === 0 && !loadingGithubList) {
                   void loadFilesList();
-                } else {
-                  setTimeout(() => repoInputRef.current?.focus(), 60);
                 }
               }}
               className="mt-6 inline-flex min-h-[42px] cursor-pointer items-center gap-2 whitespace-nowrap rounded-lg bg-[#16388f] px-5 py-2 text-sm font-semibold text-white transition-colors hover:bg-[#1e48b3]"
             >
-              <ChevronDown className="h-4 w-4 shrink-0" aria-hidden="true" />
-              <span>باز کردن منوی GitHub</span>
+              <ChevronDown className="h-4 w-4 shrink-0 text-[#f0d88b]" aria-hidden="true" />
+              <span>
+                {githubFiles.length > 0
+                  ? `مشاهده ${toPersianDigits(githubFiles.length)} موضوع آماده دریافت`
+                  : 'باز کردن منوی GitHub'}
+              </span>
             </button>
           </main>
         ) : (
@@ -680,19 +723,25 @@ export function TopicMenu({
           </main>
         )}
 
-        <footer className="mt-12 flex flex-col items-center justify-center gap-3 border-t border-white/15 pt-8 text-center">
+        <footer className="mt-10 flex flex-col items-center justify-center gap-3 border-t border-[#d8b44c]/25 pt-6 text-center">
           <button
             type="button"
             onClick={onDownloadStandalone}
-            className="inline-flex min-h-[44px] cursor-pointer items-center gap-2 whitespace-nowrap rounded-lg border border-white/30 bg-white/10 px-5 py-2.5 text-sm font-medium text-white transition-colors duration-150 hover:bg-white/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-300"
+            className="inline-flex min-h-[44px] cursor-pointer items-center gap-2 whitespace-nowrap rounded-lg border border-[#d8b44c]/40 bg-white/10 px-5 py-2.5 text-sm font-medium text-white transition-colors duration-150 hover:border-[#d8b44c]/70 hover:bg-white/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d8b44c]/70"
           >
-            <Download className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <Download className="h-4 w-4 shrink-0 text-[#f0d88b]" aria-hidden="true" />
             <span>دانلود فایل تک‌صفحه‌ای index.html برای GitHub Pages</span>
           </button>
-          <p className="text-xs text-white/65">
-            بدون موضوع ثابت؛ همه فایل‌ها از پوشه «موضوعات» مخزن GitHub شما خوانده و در مرورگر ذخیره می‌شوند.
+          <p className="text-xs text-white/70">
+            بدون موضوع ثابت؛ همه فایل‌ها از پوشه «{githubConfig.folder}» مخزن{' '}
+            <span dir="ltr">{githubConfig.repo}</span> خوانده و در مرورگر ذخیره می‌شوند.
           </p>
         </footer>
+      </div>
+
+      {/* نقاشی خانه‌های قدیمی عربی و نخل‌های زرشکی با دورخط طلایی در پایین صفحه */}
+      <div className="relative z-10 mt-auto w-full">
+        <ArabicBottomMural />
       </div>
     </div>
   );

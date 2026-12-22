@@ -9,11 +9,13 @@ import { TopicMenu } from './components/TopicMenu';
 import {
   BookmarkRef,
   GitHubConfig,
+  GitHubTopicFile,
   TopicItem,
 } from './data/topics';
 import { downloadStandaloneHtml } from './utils/exportStandaloneHtml';
 import {
   DEFAULT_GITHUB_CONFIG,
+  fetchGitHubTopicList,
   normalizeGitHubConfig,
 } from './utils/githubTopics';
 
@@ -28,18 +30,20 @@ function loadTopics(): TopicItem[] {
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
-    return parsed.filter(
-      (item): item is TopicItem =>
-        Boolean(item) &&
-        typeof item === 'object' &&
-        (typeof item.id === 'string' || typeof item.id === 'number') &&
-        typeof item.titleAr === 'string' &&
-        Array.isArray(item.sentences)
-    ).map((item) => ({
-      ...item,
-      id: String(item.id),
-      titleFa: typeof item.titleFa === 'string' ? item.titleFa : '',
-    }));
+    return parsed
+      .filter(
+        (item): item is TopicItem =>
+          Boolean(item) &&
+          typeof item === 'object' &&
+          (typeof item.id === 'string' || typeof item.id === 'number') &&
+          typeof item.titleAr === 'string' &&
+          Array.isArray(item.sentences)
+      )
+      .map((item) => ({
+        ...item,
+        id: String(item.id),
+        titleFa: typeof item.titleFa === 'string' ? item.titleFa : '',
+      }));
   } catch {
     return [];
   }
@@ -113,6 +117,14 @@ export default function App() {
     loadGitHubConfig()
   );
 
+  // بارگذاری خودکار لیست فایل‌های JSON از GitHub هنگام باز شدن برنامه
+  const [githubFiles, setGithubFiles] = useState<GitHubTopicFile[]>([]);
+  const [githubListSource, setGithubListSource] = useState<
+    'api' | 'version.json' | null
+  >(null);
+  const [loadingGithubList, setLoadingGithubList] = useState(false);
+  const [githubListError, setGithubListError] = useState('');
+
   useEffect(() => {
     try {
       window.localStorage.setItem(TOPICS_STORAGE_KEY, JSON.stringify(topics));
@@ -153,6 +165,40 @@ export default function App() {
       // Ignore storage quota errors
     }
   }, [githubConfig]);
+
+  const refreshGitHubFiles = useCallback(
+    async (overrideCfg?: GitHubConfig) => {
+      const cfg = normalizeGitHubConfig(overrideCfg ?? githubConfig);
+      setGithubConfig(cfg);
+      setLoadingGithubList(true);
+      setGithubListError('');
+
+      try {
+        const res = await fetchGitHubTopicList(cfg);
+        setGithubFiles(res.files);
+        setGithubListSource(res.source);
+        return { files: res.files, source: res.source, error: '' };
+      } catch (err) {
+        const message =
+          err instanceof Error
+            ? err.message
+            : 'دریافت فهرست فایل‌ها از GitHub ناموفق بود.';
+        setGithubFiles([]);
+        setGithubListSource(null);
+        setGithubListError(message);
+        return { files: [] as GitHubTopicFile[], source: null, error: message };
+      } finally {
+        setLoadingGithubList(false);
+      }
+    },
+    [githubConfig]
+  );
+
+  // بارگذاری خودکار در اولین اجرای برنامه بدون نیاز به کلیک روی «لیست»
+  useEffect(() => {
+    void refreshGitHubFiles(githubConfig);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const isBookmarked = useCallback(
     (topicId: string, sentenceIndex: number) =>
@@ -259,6 +305,11 @@ export default function App() {
       bookmarks={bookmarks}
       progress={progress}
       githubConfig={githubConfig}
+      githubFiles={githubFiles}
+      githubListSource={githubListSource}
+      loadingGithubList={loadingGithubList}
+      githubListError={githubListError}
+      onRefreshGitHubFiles={refreshGitHubFiles}
       onUpdateGitHubConfig={setGithubConfig}
       onAddTopics={handleAddTopics}
       onDeleteTopic={handleDeleteTopic}

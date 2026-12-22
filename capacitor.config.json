@@ -1,0 +1,9 @@
+{
+  "appId": "com.ansah.app",
+  "appName": "انسه",
+  "webDir": "dist",
+  "backgroundColor": "#0d1e4a",
+  "server": {
+    "androidScheme": "https"
+  }
+}

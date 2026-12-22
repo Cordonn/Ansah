@@ -1,18 +1,30 @@
 /**
- * تولید فایل HTML تک‌صفحه‌ای مستقل (برای GitHub Pages)
+ * تولید فایل HTML تک‌صفحه‌ای مستقل انسه (برای GitHub Pages)
  * - هیچ موضوع یا جمله ثابتی داخل کد وجود ندارد
- * - کشوی بازشونده «▾ کشیدن موضوع از GitHub» در بالای صفحه
+ * - مخزن پیش‌فرض: Cordonn/Ansah (شاخه main، پوشه موضوعات) با بارگذاری خودکار
+ * - خطوط طلایی معماری عربی روی پس‌زمینه آبی و نقاشی خانه‌ها و نخل‌های زرشکی-طلایی در پایین
  * - رنگ متن آبی لاجوردی (#16388f)
  * - بدون برش حرکات و گوشه‌های کلمات عربی هنگام کلیک
  * - چیدمان عادلانه و احرازشده بدون برخورد با ترتیب آبی ← سبز ← قرمز
  */
+const ANSAH_FAVICON_DATA_URI =
+  'data:image/svg+xml;utf8,' +
+  encodeURIComponent(
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><rect width="512" height="512" rx="108" fill="#0d1e4a"/><rect x="26" y="26" width="460" height="460" rx="86" fill="none" stroke="#d8b44c" stroke-width="2" stroke-opacity="0.35"/><g stroke="#d8b44c" stroke-width="5.5" stroke-linejoin="round" stroke-linecap="round" fill="#8f1637"><path d="M 232 426 Q 240 342 246 270 Q 250 225 256 198 L 266 198 Q 266 232 270 278 Q 276 346 286 426 Z"/><path d="M 244 260 L 268 256" fill="none" stroke-width="3.2"/><path d="M 242 292 L 271 287" fill="none" stroke-width="3.2"/><path d="M 239 326 L 275 320" fill="none" stroke-width="3.2"/><path d="M 237 360 L 279 354" fill="none" stroke-width="3.2"/><path d="M 234 394 L 283 388" fill="none" stroke-width="3.2"/><path d="M 262 196 Q 320 156 410 198 Q 350 188 266 210 Z"/><path d="M 262 194 Q 312 114 398 118 Q 344 142 268 202 Z"/><path d="M 260 192 Q 288 102 342 74 Q 312 122 266 198 Z"/><path d="M 264 202 Q 332 192 384 256 Q 328 224 266 212 Z"/><path d="M 254 196 Q 196 156 106 198 Q 166 188 250 210 Z"/><path d="M 254 194 Q 204 114 118 118 Q 172 142 248 202 Z"/><path d="M 256 192 Q 228 102 174 74 Q 204 122 250 198 Z"/><path d="M 252 202 Q 184 192 132 256 Q 188 224 250 212 Z"/><path d="M 258 192 Q 242 122 258 68 Q 274 122 258 192 Z"/></g></svg>'
+  );
+
 export function buildStandaloneHtml(): string {
   return `<!doctype html>
 <html lang="fa" dir="rtl">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>آموزش زبان عربی — خوانش و تحلیل کلمات</title>
+  <title>انسه — آموزش زبان عربی</title>
+  <meta name="application-name" content="انسه" />
+  <meta name="apple-mobile-web-app-title" content="انسه" />
+  <meta name="theme-color" content="#0d1e4a" />
+  <link rel="icon" type="image/svg+xml" href="${ANSAH_FAVICON_DATA_URI}" />
+  <link rel="apple-touch-icon" href="${ANSAH_FAVICON_DATA_URI}" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Amiri:wght@400;700&family=Noto+Naskh+Arabic:wght@400;600;700&family=Vazirmatn:wght@400;500;600;700&display=swap" rel="stylesheet" />
@@ -52,26 +64,51 @@ export function buildStandaloneHtml(): string {
 
     /* صفحه اصلی */
     .menu-view {
+      position: relative;
+      display: flex;
+      flex-direction: column;
       min-height: 100vh;
+      overflow-x: hidden;
       background: linear-gradient(160deg, var(--lapis-bg) 0%, var(--lapis-bg-mid) 55%, var(--lapis-bg-soft) 100%);
-      padding: 32px 20px 56px;
     }
 
-    .menu-container { max-width: 1140px; margin: 0 auto; }
+    .gold-backdrop {
+      position: absolute; inset: 0; overflow: hidden; pointer-events: none; z-index: 0;
+    }
+    .gold-backdrop svg.arch-top { display: block; width: 100%; height: 240px; }
+    .gold-backdrop svg.pillar-side { position: absolute; top: 208px; height: 460px; width: 92px; opacity: 0.25; }
+    .gold-backdrop svg.pillar-right { right: 0; }
+    .gold-backdrop svg.pillar-left { left: 0; }
+    @media (max-width: 760px) { .gold-backdrop svg.pillar-side { display: none; } }
+
+    .bottom-mural {
+      position: relative; z-index: 10; margin-top: auto; width: 100%; overflow: hidden; line-height: 0; pointer-events: none; padding-top: 24px;
+    }
+    .bottom-mural svg { display: block; width: 100%; height: clamp(145px, 18vw, 215px); }
+
+    .menu-container { position: relative; z-index: 10; flex: 1; width: 100%; max-width: 1140px; margin: 0 auto; padding: 34px 20px 18px; }
     .menu-header { text-align: center; color: #ffffff; margin-bottom: 30px; }
-    .top-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 10px; margin-bottom: 20px; }
+    .top-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 10px; margin-bottom: 22px; }
 
     .btn-top-action {
       display: inline-flex; align-items: center; gap: 7px; min-height: 42px; padding: 8px 16px; border-radius: 9px;
-      border: 1px solid rgba(255, 255, 255, 0.3); background: rgba(255, 255, 255, 0.14);
+      border: 1px solid rgba(216, 180, 76, 0.45); background: rgba(255, 255, 255, 0.12);
       color: #ffffff; font-family: inherit; font-size: 0.88rem; font-weight: 600; cursor: pointer;
     }
-    .btn-top-action:hover { background: rgba(255, 255, 255, 0.22); }
-    .chevron-rot { transition: transform 180ms ease; display: inline-flex; }
+    .btn-top-action:hover { background: rgba(255, 255, 255, 0.2); border-color: rgba(216, 180, 76, 0.75); }
+    .chevron-rot { transition: transform 180ms ease; display: inline-flex; color: #f0d88b; }
     .btn-top-action.open .chevron-rot { transform: rotate(180deg); }
+    .gh-badge-count { color: #f0d88b; font-size: 0.78rem; font-weight: 500; font-variant-numeric: tabular-nums; }
 
-    .menu-title { font-size: clamp(1.85rem, 3.2vw, 2.5rem); font-weight: 700; margin-bottom: 8px; }
-    .menu-meta { color: rgba(255, 255, 255, 0.78); font-size: 0.88rem; font-variant-numeric: tabular-nums; }
+    .brand-icon-wrap { display: flex; justify-content: center; margin-bottom: 12px; }
+    .brand-icon {
+      width: 84px; height: 84px; border-radius: 20px; border: 1px solid rgba(216, 180, 76, 0.65);
+      box-shadow: 0 12px 26px rgba(8, 21, 61, 0.45); overflow: hidden; display: block;
+    }
+
+    .menu-title { font-size: clamp(2.1rem, 4vw, 3rem); font-weight: 700; margin-bottom: 6px; line-height: 1.25; }
+    .menu-meta { color: rgba(255, 255, 255, 0.8); font-size: 0.86rem; font-variant-numeric: tabular-nums; display: flex; justify-content: center; align-items: center; gap: 8px; }
+    .menu-repo-tag { color: #f0d88b; font-size: 0.78rem; direction: ltr; }
 
     .panel-card {
       background: #ffffff; color: var(--lapis-ink); border-radius: 16px; padding: 20px 22px; margin-bottom: 28px;
@@ -111,6 +148,7 @@ export function buildStandaloneHtml(): string {
     .gh-msg { margin-top: 12px; border-radius: 9px; padding: 9px 12px; font-size: 0.84rem; }
     .gh-err { background: #fef2f2; border: 1px solid #fecaca; color: var(--red-dark); }
     .gh-ok { background: #f0fdf4; border: 1px solid #bbf7d0; color: var(--green-dark); }
+    .gh-warn { background: #fffbeb; border: 1px solid #e5d292; color: #854d0e; }
 
     .gh-list-meta { display: flex; justify-content: space-between; font-size: 0.78rem; color: var(--ink-soft); margin: 16px 0 8px; }
     .gh-list { list-style: none; border: 1px solid var(--border); border-radius: 12px; background: var(--surface-subtle); overflow: hidden; }
@@ -152,8 +190,8 @@ export function buildStandaloneHtml(): string {
     .bm-del:hover { background: #fee2e2; color: var(--red); }
 
     .empty-topics-card {
-      max-width: 540px; margin: 0 auto; background: rgba(255, 255, 255, 0.96); color: var(--lapis-ink);
-      border-radius: 16px; padding: 40px 24px; text-align: center; box-shadow: 0 18px 34px rgba(8, 21, 61, 0.25);
+      max-width: 560px; margin: 0 auto; background: rgba(255, 255, 255, 0.96); color: var(--lapis-ink);
+      border: 1px solid rgba(216, 180, 76, 0.42); border-radius: 16px; padding: 36px 24px; text-align: center; box-shadow: 0 18px 34px rgba(8, 21, 61, 0.25);
     }
 
     .topics-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
@@ -279,20 +317,82 @@ export function buildStandaloneHtml(): string {
 </head>
 <body>
   <section id="menu-view" class="menu-view">
+    <div class="gold-backdrop" aria-hidden="true">
+      <svg class="arch-top" viewBox="0 0 1200 260" preserveAspectRatio="xMidYMin slice">
+        <g fill="none" stroke="#d8b44c" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" opacity="0.34">
+          <line x1="0" y1="16" x2="1200" y2="16" stroke-width="1" opacity="0.7" />
+          <line x1="0" y1="26" x2="1200" y2="26" stroke-width="0.7" opacity="0.45" />
+          <path d="M 380 260 L 380 128 Q 380 62 600 28 Q 820 62 820 128 L 820 260" />
+          <path d="M 402 260 L 402 134 Q 402 78 600 46 Q 798 78 798 134 L 798 260" stroke-width="0.85" opacity="0.7" />
+          <g transform="translate(600, 38) scale(0.75)"><rect x="-11" y="-11" width="22" height="22" /><rect x="-11" y="-11" width="22" height="22" transform="rotate(45)" /><circle cx="0" cy="0" r="4" /></g>
+          <path d="M 40 260 L 40 156 Q 40 100 185 68 Q 330 100 330 156 L 330 260" opacity="0.75" />
+          <path d="M 60 260 L 60 162 Q 60 112 185 84 Q 310 112 310 162 L 310 260" stroke-width="0.8" opacity="0.5" />
+          <path d="M 870 260 L 870 156 Q 870 100 1015 68 Q 1160 100 1160 156 L 1160 260" opacity="0.75" />
+          <path d="M 890 260 L 890 162 Q 890 112 1015 84 Q 1140 112 1140 162 L 1140 260" stroke-width="0.8" opacity="0.5" />
+        </g>
+      </svg>
+      <svg class="pillar-side pillar-right" viewBox="0 0 120 600">
+        <g fill="none" stroke="#d8b44c" stroke-width="1">
+          <line x1="92" y1="0" x2="92" y2="600" /><line x1="78" y1="0" x2="78" y2="600" stroke-width="0.6" />
+          <g transform="translate(50, 90)"><rect x="-14" y="-14" width="28" height="28" /><rect x="-14" y="-14" width="28" height="28" transform="rotate(45)" /><circle cx="0" cy="0" r="5" /></g>
+          <g transform="translate(50, 230)"><rect x="-14" y="-14" width="28" height="28" /><rect x="-14" y="-14" width="28" height="28" transform="rotate(45)" /><circle cx="0" cy="0" r="5" /></g>
+          <g transform="translate(50, 370)"><rect x="-14" y="-14" width="28" height="28" /><rect x="-14" y="-14" width="28" height="28" transform="rotate(45)" /><circle cx="0" cy="0" r="5" /></g>
+        </g>
+      </svg>
+      <svg class="pillar-side pillar-left" viewBox="0 0 120 600">
+        <g fill="none" stroke="#d8b44c" stroke-width="1">
+          <line x1="28" y1="0" x2="28" y2="600" /><line x1="42" y1="0" x2="42" y2="600" stroke-width="0.6" />
+          <g transform="translate(70, 90)"><rect x="-14" y="-14" width="28" height="28" /><rect x="-14" y="-14" width="28" height="28" transform="rotate(45)" /><circle cx="0" cy="0" r="5" /></g>
+          <g transform="translate(70, 230)"><rect x="-14" y="-14" width="28" height="28" /><rect x="-14" y="-14" width="28" height="28" transform="rotate(45)" /><circle cx="0" cy="0" r="5" /></g>
+          <g transform="translate(70, 370)"><rect x="-14" y="-14" width="28" height="28" /><rect x="-14" y="-14" width="28" height="28" transform="rotate(45)" /><circle cx="0" cy="0" r="5" /></g>
+        </g>
+      </svg>
+    </div>
+
     <div class="menu-container">
       <header class="menu-header">
         <div class="top-actions">
           <button id="btn-toggle-gh" type="button" class="btn-top-action" aria-expanded="false">
             <span class="chevron-rot" aria-hidden="true">▾</span>
             <span>کشیدن موضوع از GitHub</span>
+            <span id="gh-badge-count" class="gh-badge-count hidden"></span>
           </button>
           <button id="btn-toggle-bm" type="button" class="btn-top-action" aria-expanded="false">
-            <span aria-hidden="true">🔖</span>
+            <span aria-hidden="true" style="color:#f0d88b;">🔖</span>
             <span id="bm-toggle-label">نشانک‌های من (۰)</span>
           </button>
         </div>
-        <h1 class="menu-title">آموزش زبان عربی</h1>
-        <p id="menu-meta" class="menu-meta">۰ موضوع ذخیره‌شده</p>
+
+        <div class="brand-icon-wrap">
+          <svg class="brand-icon" viewBox="0 0 512 512" aria-label="نشان انسه">
+            <rect width="512" height="512" fill="#0d1e4a" />
+            <rect x="24" y="24" width="464" height="464" rx="84" fill="none" stroke="#d8b44c" stroke-width="2" stroke-opacity="0.35" />
+            <g stroke="#d8b44c" stroke-width="5.5" stroke-linejoin="round" stroke-linecap="round" fill="#8f1637">
+              <path d="M 232 426 Q 240 342 246 270 Q 250 225 256 198 L 266 198 Q 266 232 270 278 Q 276 346 286 426 Z"/>
+              <path d="M 244 260 L 268 256" fill="none" stroke-width="3.2"/>
+              <path d="M 242 292 L 271 287" fill="none" stroke-width="3.2"/>
+              <path d="M 239 326 L 275 320" fill="none" stroke-width="3.2"/>
+              <path d="M 237 360 L 279 354" fill="none" stroke-width="3.2"/>
+              <path d="M 234 394 L 283 388" fill="none" stroke-width="3.2"/>
+              <path d="M 262 196 Q 320 156 410 198 Q 350 188 266 210 Z"/>
+              <path d="M 262 194 Q 312 114 398 118 Q 344 142 268 202 Z"/>
+              <path d="M 260 192 Q 288 102 342 74 Q 312 122 266 198 Z"/>
+              <path d="M 264 202 Q 332 192 384 256 Q 328 224 266 212 Z"/>
+              <path d="M 254 196 Q 196 156 106 198 Q 166 188 250 210 Z"/>
+              <path d="M 254 194 Q 204 114 118 118 Q 172 142 248 202 Z"/>
+              <path d="M 256 192 Q 228 102 174 74 Q 204 122 250 198 Z"/>
+              <path d="M 252 202 Q 184 192 132 256 Q 188 224 250 212 Z"/>
+              <path d="M 258 192 Q 242 122 258 68 Q 274 122 258 192 Z"/>
+            </g>
+          </svg>
+        </div>
+
+        <h1 class="menu-title font-arabic">انسه</h1>
+        <p class="menu-meta">
+          <span id="menu-meta">۰ موضوع ذخیره‌شده</span>
+          <span style="color:rgba(216,180,76,0.7);" aria-hidden="true">·</span>
+          <span id="menu-repo-tag" class="menu-repo-tag">Cordonn/Ansah</span>
+        </p>
       </header>
 
       <!-- کشوی بازشونده GitHub -->
@@ -303,8 +403,8 @@ export function buildStandaloneHtml(): string {
         </div>
         <form id="gh-form" class="gh-form">
           <div class="gh-field gh-field-repo">
-            <label for="gh-repo">مخزن (user/repo)</label>
-            <input id="gh-repo" type="text" dir="ltr" placeholder="username/repo" />
+            <label for="gh-repo">مخزن (owner/repo)</label>
+            <input id="gh-repo" type="text" dir="ltr" value="Cordonn/Ansah" placeholder="Cordonn/Ansah" />
           </div>
           <div class="gh-field">
             <label for="gh-branch">شاخه</label>
@@ -344,13 +444,77 @@ export function buildStandaloneHtml(): string {
 
       <div id="empty-topics" class="empty-topics-card hidden">
         <h2 style="margin-bottom:10px;">هنوز موضوعی دریافت نشده است</h2>
-        <p style="font-size:0.9rem;color:var(--ink-muted);line-height:1.9;margin-bottom:18px;">
-          روی دکمه «▾ کشیدن موضوع از GitHub» در بالای صفحه بزنید، آدرس مخزن خود را وارد کنید و فایل‌های JSON پوشه «موضوعات» را دریافت کنید.
+        <p style="font-size:0.9rem;color:var(--ink-muted);line-height:1.9;margin-bottom:14px;">
+          فهرست فایل‌های JSON به‌صورت خودکار از مخزن <strong dir="ltr">Cordonn/Ansah</strong> (پوشه «موضوعات») بررسی می‌شود. روی دکمه زیر بزنید و موضوع دلخواه را بکشید.
         </p>
+        <p id="empty-gh-error" class="gh-msg gh-err hidden" style="margin-bottom:14px;"></p>
         <button id="btn-empty-open-gh" type="button" class="btn-primary">▾ باز کردن منوی GitHub</button>
       </div>
 
       <div id="topics-grid" class="topics-grid"></div>
+    </div>
+
+    <!-- نقاشی خانه‌های قدیمی عربی و نخل‌های زرشکی با دورخط طلایی -->
+    <div class="bottom-mural" aria-hidden="true">
+      <svg viewBox="0 0 1200 220" preserveAspectRatio="xMidYMax slice">
+        <line x1="0" y1="216" x2="1200" y2="216" stroke="#d8b44c" stroke-width="2" />
+        <g transform="translate(98, 216) scale(0.92)" fill="#8b1538" stroke="#d8b44c" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round">
+          <path d="M -9 0 Q -2 -62 6 -118 L 15 -118 Q 11 -62 10 0 Z" />
+          <g transform="translate(10, -118)"><path d="M 0 0 Q 34 -22 72 2 Q 36 -4 2 7 Z" /><path d="M 0 -1 Q 28 -44 68 -40 Q 36 -26 2 3 Z" /><path d="M 0 -2 Q 16 -52 40 -66 Q 24 -38 2 1 Z" /><path d="M 0 2 Q 38 -2 58 32 Q 28 14 2 8 Z" /><path d="M 0 0 Q -34 -22 -72 2 Q -36 -4 -2 7 Z" /><path d="M 0 -1 Q -28 -44 -68 -40 Q -36 -26 -2 3 Z" /><path d="M 0 -2 Q -16 -52 -40 -66 Q -24 -38 -2 1 Z" /><path d="M 0 2 Q -38 -2 -58 32 Q -28 14 -2 8 Z" /><path d="M 0 -2 Q -9 -40 0 -64 Q 9 -40 0 -2 Z" /></g>
+        </g>
+        <g transform="translate(382, 216) scale(0.78)" fill="#8b1538" stroke="#d8b44c" stroke-width="2.8" stroke-linejoin="round" stroke-linecap="round">
+          <path d="M -9 0 Q -9 -62 -12 -118 L -3 -118 Q 4 -62 10 0 Z" />
+          <g transform="translate(-8, -118)"><path d="M 0 0 Q 34 -22 72 2 Q 36 -4 2 7 Z" /><path d="M 0 -1 Q 28 -44 68 -40 Q 36 -26 2 3 Z" /><path d="M 0 -2 Q 16 -52 40 -66 Q 24 -38 2 1 Z" /><path d="M 0 2 Q 38 -2 58 32 Q 28 14 2 8 Z" /><path d="M 0 0 Q -34 -22 -72 2 Q -36 -4 -2 7 Z" /><path d="M 0 -1 Q -28 -44 -68 -40 Q -36 -26 -2 3 Z" /><path d="M 0 -2 Q -16 -52 -40 -66 Q -24 -38 -2 1 Z" /><path d="M 0 2 Q -38 -2 -58 32 Q -28 14 -2 8 Z" /><path d="M 0 -2 Q -9 -40 0 -64 Q 9 -40 0 -2 Z" /></g>
+        </g>
+        <g transform="translate(640, 216) scale(0.85)" fill="#8b1538" stroke="#d8b44c" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round">
+          <path d="M -9 0 Q -3 -62 3 -118 L 12 -118 Q 10 -62 10 0 Z" />
+          <g transform="translate(7, -118)"><path d="M 0 0 Q 34 -22 72 2 Q 36 -4 2 7 Z" /><path d="M 0 -1 Q 28 -44 68 -40 Q 36 -26 2 3 Z" /><path d="M 0 -2 Q 16 -52 40 -66 Q 24 -38 2 1 Z" /><path d="M 0 2 Q 38 -2 58 32 Q 28 14 2 8 Z" /><path d="M 0 0 Q -34 -22 -72 2 Q -36 -4 -2 7 Z" /><path d="M 0 -1 Q -28 -44 -68 -40 Q -36 -26 -2 3 Z" /><path d="M 0 -2 Q -16 -52 -40 -66 Q -24 -38 -2 1 Z" /><path d="M 0 2 Q -38 -2 -58 32 Q -28 14 -2 8 Z" /><path d="M 0 -2 Q -9 -40 0 -64 Q 9 -40 0 -2 Z" /></g>
+        </g>
+        <g transform="translate(895, 216) scale(0.8)" fill="#8b1538" stroke="#d8b44c" stroke-width="2.7" stroke-linejoin="round" stroke-linecap="round">
+          <path d="M -9 0 Q -10 -62 -13 -118 L -4 -118 Q 3 -62 10 0 Z" />
+          <g transform="translate(-9, -118)"><path d="M 0 0 Q 34 -22 72 2 Q 36 -4 2 7 Z" /><path d="M 0 -1 Q 28 -44 68 -40 Q 36 -26 2 3 Z" /><path d="M 0 -2 Q 16 -52 40 -66 Q 24 -38 2 1 Z" /><path d="M 0 2 Q 38 -2 58 32 Q 28 14 2 8 Z" /><path d="M 0 0 Q -34 -22 -72 2 Q -36 -4 -2 7 Z" /><path d="M 0 -1 Q -28 -44 -68 -40 Q -36 -26 -2 3 Z" /><path d="M 0 -2 Q -16 -52 -40 -66 Q -24 -38 -2 1 Z" /><path d="M 0 2 Q -38 -2 -58 32 Q -28 14 -2 8 Z" /><path d="M 0 -2 Q -9 -40 0 -64 Q 9 -40 0 -2 Z" /></g>
+        </g>
+        <g transform="translate(1112, 216) scale(0.96)" fill="#8b1538" stroke="#d8b44c" stroke-width="2.3" stroke-linejoin="round" stroke-linecap="round">
+          <path d="M -9 0 Q -11 -62 -16 -118 L -7 -118 Q 2 -62 10 0 Z" />
+          <g transform="translate(-12, -118)"><path d="M 0 0 Q 34 -22 72 2 Q 36 -4 2 7 Z" /><path d="M 0 -1 Q 28 -44 68 -40 Q 36 -26 2 3 Z" /><path d="M 0 -2 Q 16 -52 40 -66 Q 24 -38 2 1 Z" /><path d="M 0 2 Q 38 -2 58 32 Q 28 14 2 8 Z" /><path d="M 0 0 Q -34 -22 -72 2 Q -36 -4 -2 7 Z" /><path d="M 0 -1 Q -28 -44 -68 -40 Q -36 -26 -2 3 Z" /><path d="M 0 -2 Q -16 -52 -40 -66 Q -24 -38 -2 1 Z" /><path d="M 0 2 Q -38 -2 -58 32 Q -28 14 -2 8 Z" /><path d="M 0 -2 Q -9 -40 0 -64 Q 9 -40 0 -2 Z" /></g>
+        </g>
+        <g fill="#8b1538" stroke="#d8b44c" stroke-width="2.1" stroke-linejoin="round" stroke-linecap="round">
+          <path d="M 140 216 L 140 122 L 154 122 L 154 108 L 170 108 L 170 122 L 184 122 L 184 108 L 200 108 L 200 122 L 214 122 L 214 108 L 230 108 L 230 122 L 244 122 L 244 216 Z" />
+          <path d="M 244 216 L 244 74 L 308 74 L 308 216 Z" />
+          <path d="M 256 62 L 296 62 L 296 74 L 256 74 Z" />
+          <path d="M 178 216 L 178 176 Q 178 158 192 152 Q 206 158 206 176 L 206 216 Z" fill="#10245c" />
+          <path d="M 160 156 L 160 138 Q 167 131 174 138 L 174 156 Z" fill="#10245c" />
+          <path d="M 212 156 L 212 138 Q 219 131 226 138 L 226 156 Z" fill="#10245c" />
+          <rect x="256" y="88" width="12" height="32" rx="6" fill="#10245c" />
+          <rect x="284" y="88" width="12" height="32" rx="6" fill="#10245c" />
+          <path d="M 264 216 L 264 172 Q 276 160 288 172 L 288 216 Z" fill="#10245c" />
+          <path d="M 308 216 L 308 148 L 352 148 L 352 216 Z" />
+          <path d="M 322 216 L 322 184 Q 330 174 338 184 L 338 216 Z" fill="#10245c" />
+          <path d="M 432 216 L 432 130 Q 432 118 446 118 L 580 118 Q 594 118 594 130 L 594 216 Z" />
+          <path d="M 476 118 Q 476 72 513 62 Q 550 72 550 118 Z" />
+          <path d="M 513 62 L 513 44" fill="none" stroke-width="1.8" />
+          <circle cx="513" cy="40" r="4" fill="#d8b44c" stroke="none" />
+          <path d="M 494 216 L 494 166 Q 513 144 532 166 L 532 216 Z" fill="#10245c" />
+          <path d="M 454 168 L 454 144 Q 464 134 474 144 L 474 168 Z" fill="#10245c" />
+          <path d="M 552 168 L 552 144 Q 562 134 572 144 L 572 168 Z" fill="#10245c" />
+          <path d="M 692 216 L 692 138 L 760 138 L 760 216 Z" />
+          <path d="M 702 138 L 702 126 L 716 126 L 716 138" />
+          <path d="M 722 138 L 722 126 L 736 126 L 736 138" />
+          <path d="M 742 138 L 742 126 L 756 126 L 756 138" />
+          <path d="M 716 216 L 716 178 Q 726 164 736 178 L 736 216 Z" fill="#10245c" />
+          <path d="M 760 216 L 760 88 L 838 88 L 838 216 Z" />
+          <path d="M 772 88 L 772 74 L 826 74 L 826 88" />
+          <rect x="774" y="102" width="12" height="28" rx="6" fill="#10245c" />
+          <rect x="794" y="102" width="12" height="28" rx="6" fill="#10245c" />
+          <rect x="814" y="102" width="12" height="28" rx="6" fill="#10245c" />
+          <path d="M 786 216 L 786 168 Q 799 152 812 168 L 812 216 Z" fill="#10245c" />
+          <path d="M 946 216 L 946 126 L 964 126 L 964 114 L 982 114 L 982 126 L 1000 126 L 1000 114 L 1018 114 L 1018 126 L 1044 126 L 1044 216 Z" />
+          <path d="M 982 216 L 982 172 Q 995 156 1008 172 L 1008 216 Z" fill="#10245c" />
+          <path d="M 960 156 L 960 140 Q 966 133 972 140 L 972 156 Z" fill="#10245c" />
+          <path d="M 1018 156 L 1018 140 Q 1024 133 1030 140 L 1030 156 Z" fill="#10245c" />
+          <path d="M 0 216 L 1200 216" stroke-width="2.5" />
+        </g>
+      </svg>
     </div>
   </section>
 
@@ -408,10 +572,12 @@ export function buildStandaloneHtml(): string {
     const PROG_KEY = 'arabic_learning_progress_v1';
     const GH_KEY = 'arabic_learning_github_cfg_v1';
 
+    const DEFAULT_GH = { repo: 'Cordonn/Ansah', branch: 'main', folder: 'موضوعات' };
+
     let topics = [];
     let bookmarks = [];
     let progressMap = {};
-    let ghConfig = { repo: '', branch: 'main', folder: 'موضوعات' };
+    let ghConfig = { repo: DEFAULT_GH.repo, branch: DEFAULT_GH.branch, folder: DEFAULT_GH.folder };
 
     try { topics = JSON.parse(localStorage.getItem(TOPICS_KEY) || '[]') || []; } catch (e) { topics = []; }
     try { bookmarks = JSON.parse(localStorage.getItem(BM_KEY) || '[]') || []; } catch (e) { bookmarks = []; }
@@ -420,9 +586,9 @@ export function buildStandaloneHtml(): string {
       const savedGh = JSON.parse(localStorage.getItem(GH_KEY) || 'null');
       if (savedGh && typeof savedGh === 'object') {
         ghConfig = {
-          repo: String(savedGh.repo || ''),
-          branch: String(savedGh.branch || 'main') || 'main',
-          folder: String(savedGh.folder || 'موضوعات') || 'موضوعات'
+          repo: String(savedGh.repo || '').trim() || DEFAULT_GH.repo,
+          branch: String(savedGh.branch || '').trim() || DEFAULT_GH.branch,
+          folder: String(savedGh.folder || '').trim() || DEFAULT_GH.folder
         };
       }
     } catch (e) {}
@@ -438,17 +604,33 @@ export function buildStandaloneHtml(): string {
 
     function cleanRepo(raw) {
       const s = String(raw || '').trim();
+      if (!s) return DEFAULT_GH.repo;
       const m = s.match(/github\\.com\\/([^/\\s]+)\\/([^/\\s#?]+)/i);
       if (m) return m[1] + '/' + m[2].replace(/\\.git$/i, '');
-      return s.replace(/^\\/+|\\/+$/g, '').replace(/\\.git$/i, '');
+      return s.replace(/^\\/+|\\/+$/g, '').replace(/\\.git$/i, '') || DEFAULT_GH.repo;
     }
     function cleanFolder(raw) {
-      return String(raw || '').trim().replace(/^\\/+|\\/+$/g, '') || 'موضوعات';
+      return String(raw || '').trim().replace(/^\\/+|\\/+$/g, '') || DEFAULT_GH.folder;
+    }
+    function encodeSegs(p) {
+      return String(p || '').split('/').filter(Boolean).map((s) => encodeURIComponent(s)).join('/');
     }
     function parseRepoParts(repoStr) {
       const parts = cleanRepo(repoStr).split('/').filter(Boolean);
-      if (parts.length !== 2) throw new Error('آدرس مخزن را به فرمت user/repo وارد کنید.');
+      if (parts.length !== 2) throw new Error('آدرس مخزن را به فرمت owner/repo وارد کنید (مثلاً Cordonn/Ansah).');
       return { owner: parts[0], repo: parts[1] };
+    }
+    function buildApiUrl(cfg) {
+      const { owner, repo } = parseRepoParts(cfg.repo);
+      const branch = String(cfg.branch || '').trim() || DEFAULT_GH.branch;
+      const folderSeg = encodeSegs(cleanFolder(cfg.folder));
+      return 'https://api.github.com/repos/' + encodeURIComponent(owner) + '/' + encodeURIComponent(repo) + '/contents' + (folderSeg ? '/' + folderSeg : '') + '?ref=' + encodeURIComponent(branch);
+    }
+    function buildRawBase(cfg) {
+      const { owner, repo } = parseRepoParts(cfg.repo);
+      const branch = String(cfg.branch || '').trim() || DEFAULT_GH.branch;
+      const folderSeg = encodeSegs(cleanFolder(cfg.folder));
+      return 'https://raw.githubusercontent.com/' + encodeURIComponent(owner) + '/' + encodeURIComponent(repo) + '/' + encodeURIComponent(branch) + '/' + (folderSeg ? folderSeg + '/' : '');
     }
 
     function parseVersionList(data, folder) {
@@ -473,11 +655,11 @@ export function buildStandaloneHtml(): string {
 
     async function fetchGhList(cfg) {
       const { owner, repo } = parseRepoParts(cfg.repo);
-      const branch = (cfg.branch || 'main').trim() || 'main';
+      const branch = String(cfg.branch || '').trim() || DEFAULT_GH.branch;
       const folder = cleanFolder(cfg.folder);
-      const seg = folder ? ('/' + folder) : '';
+      const apiUrl = buildApiUrl(cfg);
+      const rawBase = buildRawBase(cfg);
 
-      const apiUrl = encodeURI('https://api.github.com/repos/' + owner + '/' + repo + '/contents' + seg + '?ref=' + branch);
       let errMsg = '';
       try {
         const res = await fetch(apiUrl, { cache: 'no-store', headers: { Accept: 'application/vnd.github+json' } });
@@ -489,20 +671,21 @@ export function buildStandaloneHtml(): string {
               .map((e) => ({ name: e.name, path: e.path || (folder + '/' + e.name), downloadUrl: e.download_url }));
             return { files, source: 'GitHub API' };
           }
+          errMsg = 'پاسخ پوشه «' + folder + '» به‌صورت فهرست فایل نیست.';
         } else if (res.status === 404) {
-          errMsg = 'پوشه «' + folder + '» یا مخزن در شاخه «' + branch + '» پیدا نشد.';
-        } else if (res.status === 403) {
-          errMsg = 'سقف درخواست موقت GitHub API پر شده است.';
+          errMsg = 'مخزن «' + owner + '/' + repo + '» یا پوشه «' + folder + '» در شاخه «' + branch + '» پیدا نشد (خطای 404).';
+        } else if (res.status === 403 || res.status === 429 || (res.headers && res.headers.get('X-RateLimit-Remaining') === '0')) {
+          errMsg = 'سقف درخواست موقت GitHub API (Rate Limit) تکمیل شده است. چند دقیقه دیگر دوباره تلاش کنید.';
         } else {
           errMsg = 'خطا در ارتباط با GitHub (کد ' + res.status + ').';
         }
       } catch (e) {
-        errMsg = 'ارتباط با GitHub API برقرار نشد.';
+        errMsg = 'ارتباط با GitHub برقرار نشد. اتصال اینترنت را بررسی کنید.';
       }
 
       const fallbacks = [
-        encodeURI('https://raw.githubusercontent.com/' + owner + '/' + repo + '/' + branch + seg + '/version.json'),
-        encodeURI('https://raw.githubusercontent.com/' + owner + '/' + repo + '/' + branch + '/version.json')
+        rawBase + 'version.json',
+        'https://raw.githubusercontent.com/' + encodeURIComponent(owner) + '/' + encodeURIComponent(repo) + '/' + encodeURIComponent(branch) + '/version.json'
       ];
       for (let i = 0; i < fallbacks.length; i++) {
         try {
@@ -512,7 +695,7 @@ export function buildStandaloneHtml(): string {
           if (files.length) return { files, source: 'version.json' };
         } catch (e) {}
       }
-      throw new Error(errMsg || 'فایل JSON در پوشه موضوعات یافت نشد.');
+      throw new Error(errMsg || 'فهرست فایل‌های JSON در پوشه «' + folder + '» یافت نشد.');
     }
 
     function normalizeTopicJson(data, fileName) {
@@ -551,14 +734,13 @@ export function buildStandaloneHtml(): string {
     }
 
     async function fetchGhTopicFile(cfg, file) {
-      const { owner, repo } = parseRepoParts(cfg.repo);
-      const branch = (cfg.branch || 'main').trim() || 'main';
-      const folder = cleanFolder(cfg.folder);
-      const rawUrl = encodeURI('https://raw.githubusercontent.com/' + owner + '/' + repo + '/' + branch + '/' + (folder ? folder + '/' : '') + file.name);
+      const rawUrl = buildRawBase(cfg) + encodeURIComponent(file.name);
       const urls = file.downloadUrl ? [rawUrl, encodeURI(file.downloadUrl)] : [rawUrl];
+      let lastStatus = 0;
       for (let i = 0; i < urls.length; i++) {
         try {
           const res = await fetch(urls[i], { cache: 'no-store' });
+          lastStatus = res.status;
           if (!res.ok) continue;
           const parsed = normalizeTopicJson(await res.json(), file.name);
           if (!parsed.length) throw new Error('ساختار فایل «' + file.name + '» فاقد جملات معتبر است.');
@@ -567,6 +749,8 @@ export function buildStandaloneHtml(): string {
           if (err && err.message && err.message.indexOf('فاقد جملات') !== -1) throw err;
         }
       }
+      if (lastStatus === 404) throw new Error('فایل «' + file.name + '» پیدا نشد (404).');
+      if (lastStatus === 403 || lastStatus === 429) throw new Error('سقف درخواست GitHub (Rate Limit) تکمیل شده است.');
       throw new Error('دریافت فایل «' + file.name + '» ناموفق بود.');
     }
 
@@ -593,6 +777,9 @@ export function buildStandaloneHtml(): string {
     const menuView = document.getElementById('menu-view');
     const studyView = document.getElementById('study-view');
     const menuMeta = document.getElementById('menu-meta');
+    const menuRepoTag = document.getElementById('menu-repo-tag');
+    const ghBadgeCount = document.getElementById('gh-badge-count');
+    const emptyGhError = document.getElementById('empty-gh-error');
     const topicsGrid = document.getElementById('topics-grid');
     const emptyTopics = document.getElementById('empty-topics');
     const btnEmptyOpenGh = document.getElementById('btn-empty-open-gh');
@@ -640,16 +827,31 @@ export function buildStandaloneHtml(): string {
     ghBranchInput.value = ghConfig.branch;
     ghFolderInput.value = ghConfig.folder;
 
-    function showGhMsg(err, ok) {
+    function showGhMsg(err, ok, warn) {
       ghError.textContent = err || '';
       ghError.classList.toggle('hidden', !err);
-      ghNotice.textContent = (!err && ok) ? ok : '';
-      ghNotice.classList.toggle('hidden', Boolean(err || !ok));
+      emptyGhError.textContent = err || '';
+      emptyGhError.classList.toggle('hidden', !err);
+      ghNotice.classList.remove('gh-ok', 'gh-warn');
+      if (!err && warn) {
+        ghNotice.classList.add('gh-warn');
+        ghNotice.textContent = warn;
+        ghNotice.classList.remove('hidden');
+      } else if (!err && ok) {
+        ghNotice.classList.add('gh-ok');
+        ghNotice.textContent = ok;
+        ghNotice.classList.remove('hidden');
+      } else {
+        ghNotice.textContent = '';
+        ghNotice.classList.add('hidden');
+      }
     }
 
     function renderGhFiles(source) {
       ghListEl.innerHTML = '';
       ghListWrap.classList.toggle('hidden', ghFiles.length === 0);
+      ghBadgeCount.textContent = ghFiles.length > 0 ? '(' + toFa(ghFiles.length) + ')' : '';
+      ghBadgeCount.classList.toggle('hidden', ghFiles.length === 0);
       if (!ghFiles.length) return;
       ghListCount.textContent = toFa(ghFiles.length) + ' فایل آماده دریافت';
       ghListSource.textContent = source || '';
@@ -673,23 +875,23 @@ export function buildStandaloneHtml(): string {
     }
 
     async function loadGhList() {
-      ghConfig = { repo: cleanRepo(ghRepoInput.value), branch: (ghBranchInput.value || 'main').trim() || 'main', folder: cleanFolder(ghFolderInput.value) };
+      ghConfig = {
+        repo: cleanRepo(ghRepoInput.value),
+        branch: String(ghBranchInput.value || '').trim() || DEFAULT_GH.branch,
+        folder: cleanFolder(ghFolderInput.value)
+      };
       ghRepoInput.value = ghConfig.repo; ghBranchInput.value = ghConfig.branch; ghFolderInput.value = ghConfig.folder;
+      menuRepoTag.textContent = ghConfig.repo;
       saveGhConfig();
-      if (!ghConfig.repo) {
-        ghFiles = []; renderGhFiles('');
-        showGhMsg('آدرس مخزن GitHub را وارد کنید (مثلاً user/repo).', '');
-        ghRepoInput.focus(); return;
-      }
-      btnGhList.disabled = true; btnGhList.textContent = '...'; showGhMsg('', '');
+      btnGhList.disabled = true; btnGhList.textContent = '...'; showGhMsg('', '', '');
       try {
         const res = await fetchGhList(ghConfig);
         ghFiles = res.files;
         renderGhFiles(res.source);
-        if (!ghFiles.length) showGhMsg('', 'فایل JSON در پوشه «' + ghConfig.folder + '» پیدا نشد.');
+        if (!ghFiles.length) showGhMsg('', '', 'پوشه «' + ghConfig.folder + '» در مخزن «' + ghConfig.repo + '» خالی است یا هنوز فایل JSON ندارد.');
       } catch (e) {
         ghFiles = []; renderGhFiles('');
-        showGhMsg((e && e.message) || 'دریافت لیست ناموفق بود.', '');
+        showGhMsg((e && e.message) || 'دریافت فهرست از GitHub ناموفق بود.', '', '');
       } finally {
         btnGhList.disabled = false; btnGhList.textContent = 'لیست';
       }
@@ -1058,12 +1260,12 @@ export function buildStandaloneHtml(): string {
     btnToggleGh.addEventListener('click', () => {
       showGh = !showGh; btnToggleGh.classList.toggle('open', showGh); btnToggleGh.setAttribute('aria-expanded', String(showGh));
       ghPanel.classList.toggle('hidden', !showGh);
-      if (showGh) { if (cleanRepo(ghRepoInput.value)) loadGhList(); else setTimeout(() => ghRepoInput.focus(), 60); }
+      if (showGh && ghFiles.length === 0 && !btnGhList.disabled) loadGhList();
     });
     btnEmptyOpenGh.addEventListener('click', () => {
       showGh = true; btnToggleGh.classList.add('open'); btnToggleGh.setAttribute('aria-expanded', 'true');
       ghPanel.classList.remove('hidden');
-      if (cleanRepo(ghRepoInput.value)) loadGhList(); else setTimeout(() => ghRepoInput.focus(), 60);
+      if (ghFiles.length === 0 && !btnGhList.disabled) loadGhList();
     });
     btnCloseGh.addEventListener('click', () => { showGh = false; btnToggleGh.classList.remove('open'); btnToggleGh.setAttribute('aria-expanded', 'false'); ghPanel.classList.add('hidden'); });
     ghForm.addEventListener('submit', (e) => { e.preventDefault(); loadGhList(); });
@@ -1100,7 +1302,10 @@ export function buildStandaloneHtml(): string {
       else if (e.key === 'ArrowLeft' && sentenceIndex < currentTopic.sentences.length - 1) { sentenceIndex += 1; selectedWordIdx = null; showMeaning = false; renderStudy(); }
     });
 
+    menuRepoTag.textContent = ghConfig.repo;
     renderMenu();
+    // بارگذاری خودکار فهرست فایل‌های JSON هنگام باز شدن برنامه
+    loadGhList();
   </script>
 </body>
 </html>

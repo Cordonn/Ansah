@@ -7,7 +7,7 @@ import {
 } from '../data/topics';
 
 export const DEFAULT_GITHUB_CONFIG: GitHubConfig = {
-  repo: '',
+  repo: 'Cordonn/Ansah',
   branch: 'main',
   folder: 'موضوعات',
 };
@@ -25,21 +25,44 @@ function cleanFolderInput(raw: string): string {
   return raw.trim().replace(/^\/+|\/+$/g, '');
 }
 
-export function normalizeGitHubConfig(cfg: Partial<GitHubConfig>): GitHubConfig {
-  return {
-    repo: cleanRepoInput(cfg.repo ?? ''),
-    branch: (cfg.branch ?? 'main').trim() || 'main',
-    folder: cleanFolderInput(cfg.folder ?? 'موضوعات') || 'موضوعات',
-  };
+function encodePathSegments(path: string): string {
+  return path
+    .split('/')
+    .filter(Boolean)
+    .map((segment) => encodeURIComponent(segment))
+    .join('/');
+}
+
+export function normalizeGitHubConfig(cfg?: Partial<GitHubConfig>): GitHubConfig {
+  const repo = cleanRepoInput(cfg?.repo ?? '') || DEFAULT_GITHUB_CONFIG.repo;
+  const branch = (cfg?.branch ?? '').trim() || DEFAULT_GITHUB_CONFIG.branch;
+  const folder = cleanFolderInput(cfg?.folder ?? '') || DEFAULT_GITHUB_CONFIG.folder;
+  return { repo, branch, folder };
 }
 
 function parseRepoParts(repoInput: string): { owner: string; repo: string } {
   const clean = cleanRepoInput(repoInput);
   const parts = clean.split('/').filter(Boolean);
   if (parts.length !== 2) {
-    throw new Error('آدرس مخزن را به فرمت user/repo وارد کنید (مثلاً ali/arabic-app).');
+    throw new Error('آدرس مخزن را به فرمت owner/repo وارد کنید (مثلاً Cordonn/Ansah).');
   }
   return { owner: parts[0], repo: parts[1] };
+}
+
+export function buildContentsApiUrl(config: GitHubConfig): string {
+  const norm = normalizeGitHubConfig(config);
+  const { owner, repo } = parseRepoParts(norm.repo);
+  const encodedFolder = encodePathSegments(norm.folder);
+  const folderSegment = encodedFolder ? `/${encodedFolder}` : '';
+  return `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/contents${folderSegment}?ref=${encodeURIComponent(norm.branch)}`;
+}
+
+export function buildRawBaseUrl(config: GitHubConfig): string {
+  const norm = normalizeGitHubConfig(config);
+  const { owner, repo } = parseRepoParts(norm.repo);
+  const encodedFolder = encodePathSegments(norm.folder);
+  const folderSegment = encodedFolder ? `${encodedFolder}/` : '';
+  return `https://raw.githubusercontent.com/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/${encodeURIComponent(norm.branch)}/${folderSegment}`;
 }
 
 function parseVersionJsonFiles(data: unknown, folder: string): GitHubTopicFile[] {
@@ -79,20 +102,17 @@ function parseVersionJsonFiles(data: unknown, folder: string): GitHubTopicFile[]
 
 /**
  * دریافت فهرست فایل‌های JSON داخل پوشه «موضوعات» از مخزن GitHub.
- * ابتدا GitHub Contents API بررسی می‌شود و در صورت نیاز به version.json برمی‌گردد.
- * تمام درخواست‌ها با encodeURI و cache: 'no-store' انجام می‌شوند تا حروف فارسی خطای 404 ندهند.
+ * پیش‌فرض: Cordonn/Ansah (شاخه main، پوشه موضوعات).
+ * با encodeURIComponent برای مسیر فارسی و cache: 'no-store'.
+ * در صورت Rate Limit یا 404، به‌صورت پشتیبان version.json نیز بررسی می‌شود.
  */
 export async function fetchGitHubTopicList(
   config: GitHubConfig
 ): Promise<{ files: GitHubTopicFile[]; source: 'api' | 'version.json' }> {
   const norm = normalizeGitHubConfig(config);
   const { owner, repo } = parseRepoParts(norm.repo);
-  const folderSegment = norm.folder ? `/${norm.folder}` : '';
-
-  // ۱. تلاش با GitHub Contents API
-  const apiUrl = encodeURI(
-    `https://api.github.com/repos/${owner}/${repo}/contents${folderSegment}?ref=${norm.branch}`
-  );
+  const apiUrl = buildContentsApiUrl(norm);
+  const rawBase = buildRawBaseUrl(norm);
 
   let apiErrorMessage = '';
   try {
@@ -127,25 +147,28 @@ export async function fetchGitHubTopicList(
           );
         return { files, source: 'api' };
       }
+      apiErrorMessage = `پاسخ پوشه «${norm.folder}» به‌صورت فهرست فایل نیست.`;
     } else if (res.status === 404) {
-      apiErrorMessage = `پوشه «${norm.folder}» یا مخزن در شاخه «${norm.branch}» پیدا نشد.`;
-    } else if (res.status === 403) {
-      apiErrorMessage = 'سقف درخواست موقت GitHub API پر شده است.';
+      apiErrorMessage = `مخزن «${norm.repo}» یا پوشه «${norm.folder}» در شاخه «${norm.branch}» پیدا نشد (خطای 404).`;
+    } else if (
+      res.status === 403 ||
+      res.status === 429 ||
+      res.headers.get('X-RateLimit-Remaining') === '0'
+    ) {
+      apiErrorMessage =
+        'سقف درخواست موقت GitHub API (Rate Limit) تکمیل شده است. چند دقیقه دیگر دوباره تلاش کنید.';
     } else {
       apiErrorMessage = `خطا در ارتباط با GitHub (کد ${res.status}).`;
     }
   } catch {
-    apiErrorMessage = 'ارتباط با GitHub API برقرار نشد.';
+    apiErrorMessage =
+      'ارتباط با GitHub برقرار نشد. اتصال اینترنت را بررسی کنید.';
   }
 
-  // ۲. پشتیبان با version.json در پوشه موضوعات یا ریشه مخزن
+  // پشتیبان: version.json در پوشه موضوعات یا ریشه مخزن
   const versionCandidates = [
-    encodeURI(
-      `https://raw.githubusercontent.com/${owner}/${repo}/${norm.branch}${folderSegment}/version.json`
-    ),
-    encodeURI(
-      `https://raw.githubusercontent.com/${owner}/${repo}/${norm.branch}/version.json`
-    ),
+    `${rawBase}version.json`,
+    `https://raw.githubusercontent.com/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/${encodeURIComponent(norm.branch)}/version.json`,
   ];
 
   for (const url of versionCandidates) {
@@ -158,11 +181,13 @@ export async function fetchGitHubTopicList(
         return { files, source: 'version.json' };
       }
     } catch {
-      // Try next fallback
+      // ادامه به گزینه بعدی
     }
   }
 
-  throw new Error(apiErrorMessage || 'لیست فایل‌های JSON در پوشه موضوعات یافت نشد.');
+  throw new Error(
+    apiErrorMessage || `فهرست فایل‌های JSON در پوشه «${norm.folder}» یافت نشد.`
+  );
 }
 
 function normalizeWords(rawWords: unknown, fallbackText: string): WordAnalysis[] {
@@ -256,19 +281,15 @@ export function normalizeTopicsFromJson(data: unknown, fileName: string): TopicI
 }
 
 /**
- * دریافت و پارس یک فایل JSON مشخص از مسیر «موضوعات/<نام_فایل>.json»
+ * دریافت و پارس یک فایل JSON مشخص از مسیر raw پیش‌فرض:
+ * https://raw.githubusercontent.com/Cordonn/Ansah/main/موضوعات/<نام_فایل>.json
  */
 export async function fetchGitHubTopicFile(
   config: GitHubConfig,
   file: GitHubTopicFile
 ): Promise<TopicItem[]> {
   const norm = normalizeGitHubConfig(config);
-  const { owner, repo } = parseRepoParts(norm.repo);
-  const folderSegment = norm.folder ? `${norm.folder}/` : '';
-
-  const rawUrl = encodeURI(
-    `https://raw.githubusercontent.com/${owner}/${repo}/${norm.branch}/${folderSegment}${file.name}`
-  );
+  const rawUrl = `${buildRawBaseUrl(norm)}${encodeURIComponent(file.name)}`;
   const urls = file.downloadUrl ? [rawUrl, encodeURI(file.downloadUrl)] : [rawUrl];
 
   let lastStatus = 0;
@@ -292,6 +313,9 @@ export async function fetchGitHubTopicFile(
 
   if (lastStatus === 404) {
     throw new Error(`فایل «${file.name}» در مسیر «${norm.folder}» پیدا نشد (404).`);
+  }
+  if (lastStatus === 403 || lastStatus === 429) {
+    throw new Error('سقف درخواست GitHub (Rate Limit) تکمیل شده است.');
   }
   throw new Error(`دریافت فایل «${file.name}» ناموفق بود.`);
 }
