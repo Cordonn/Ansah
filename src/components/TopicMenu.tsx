@@ -288,6 +288,8 @@ export function TopicMenu({
             <div className="flex shrink-0 items-center gap-1.5">
               <FontSettingsControl
                 activeFontName={activeFontName}
+                isLandscape={isLandscape}
+                isCssRotated={isCssRotated}
                 onFontChange={onFontChange}
               />
               <button

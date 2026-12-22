@@ -32,23 +32,23 @@ export interface StudySettings {
 
 export const DEFAULT_STUDY_COLORS: StudyColors = {
   arabicText: '#16388f',
-  meaningText: '#991b1b',
-  noteText: '#1e48b3',
+  meaningText: '#15803d',
+  noteText: '#6d28d9',
   studyBg: '#ffffff',
 };
 
 export const DEFAULT_STUDY_SETTINGS: StudySettings = {
   allowSimultaneous: false,
-  meaningScrollable: true,
-  revealMode: 'buttons',
-  navPosition: 'center',
-  navSideLayout: 'horizontal',
-  bottomTextSizeMode: 'auto-max',
+  meaningScrollable: false,
+  revealMode: 'touch',
+  navPosition: 'sides',
+  navSideLayout: 'vertical',
+  bottomTextSizeMode: 'pinch',
   bottomPinchScale: DEFAULT_PINCH_SCALE,
   colors: { ...DEFAULT_STUDY_COLORS },
 };
 
-const SETTINGS_STORAGE_KEY = 'ansah_study_settings_v1';
+const SETTINGS_STORAGE_KEY = 'ansah_study_settings_v2';
 const LEGACY_SIMULTANEOUS_KEY = 'ansah_simultaneous_meaning_note_v1';
 
 function isValidHex(value: unknown): value is string {

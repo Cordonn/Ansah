@@ -1,13 +1,151 @@
-export const DEFAULT_ARABIC_FONT_LABEL = 'پیش‌فرض برنامه';
+export interface PresetArabicFont {
+  id: string;
+  label: string;
+  family: string;
+  styleTag: string;
+  googleFamilyParam: string;
+}
+
+export const DEFAULT_ARABIC_FONT_LABEL = 'نسخ رسمی (پیش‌فرض)';
 export const DEFAULT_PERSIAN_FONT_STACK =
   '"Vazirmatn", "Tahoma", "Segoe UI", sans-serif';
 export const DEFAULT_ARABIC_FONT_STACK =
   '"Noto Naskh Arabic", "Traditional Arabic", "Times New Roman", serif';
 const CUSTOM_FAMILY_NAME = 'AnsahUserFont';
 
+export const PRESET_ARABIC_FONTS: PresetArabicFont[] = [
+  {
+    id: 'noto-naskh-arabic',
+    label: 'نسخ رسمی',
+    family: 'Noto Naskh Arabic',
+    styleTag: 'پیش‌فرض',
+    googleFamilyParam: 'Noto+Naskh+Arabic:wght@400;500;600;700',
+  },
+  {
+    id: 'amiri',
+    label: 'امیری',
+    family: 'Amiri',
+    styleTag: 'کتابی و کلاسیک',
+    googleFamilyParam: 'Amiri:wght@400;700',
+  },
+  {
+    id: 'amiri-quran',
+    label: 'امیری قرآنی',
+    family: 'Amiri Quran',
+    styleTag: 'قرآنی',
+    googleFamilyParam: 'Amiri+Quran',
+  },
+  {
+    id: 'scheherazade-new',
+    label: 'شهرزاد',
+    family: 'Scheherazade New',
+    styleTag: 'نسخ کلاسیک',
+    googleFamilyParam: 'Scheherazade+New:wght@400;500;600;700',
+  },
+  {
+    id: 'ibm-plex-sans-arabic',
+    label: 'آی‌بی‌ام پلکس',
+    family: 'IBM Plex Sans Arabic',
+    styleTag: 'مطبوعاتی',
+    googleFamilyParam: 'IBM+Plex+Sans+Arabic:wght@400;500;600;700',
+  },
+  {
+    id: 'cairo',
+    label: 'قاهره',
+    family: 'Cairo',
+    styleTag: 'مدرن رسمی',
+    googleFamilyParam: 'Cairo:wght@400;500;600;700',
+  },
+  {
+    id: 'tajawal',
+    label: 'تجوال',
+    family: 'Tajawal',
+    styleTag: 'ساده و خوانا',
+    googleFamilyParam: 'Tajawal:wght@400;500;700',
+  },
+  {
+    id: 'almarai',
+    label: 'المراعی',
+    family: 'Almarai',
+    styleTag: 'خبری',
+    googleFamilyParam: 'Almarai:wght@400;700',
+  },
+  {
+    id: 'noto-kufi-arabic',
+    label: 'کوفی رسمی',
+    family: 'Noto Kufi Arabic',
+    styleTag: 'کوفی',
+    googleFamilyParam: 'Noto+Kufi+Arabic:wght@400;500;600;700',
+  },
+  {
+    id: 'reem-kufi',
+    label: 'ریم کوفی',
+    family: 'Reem Kufi',
+    styleTag: 'کوفی هندسی',
+    googleFamilyParam: 'Reem+Kufi:wght@400;500;600;700',
+  },
+  {
+    id: 'aref-ruqaa',
+    label: 'عارف رقعه',
+    family: 'Aref Ruqaa',
+    styleTag: 'رقعه',
+    googleFamilyParam: 'Aref+Ruqaa:wght@400;700',
+  },
+  {
+    id: 'markazi-text',
+    label: 'مرکزی',
+    family: 'Markazi Text',
+    styleTag: 'روزنامه‌ای',
+    googleFamilyParam: 'Markazi+Text:wght@400;500;600;700',
+  },
+  {
+    id: 'el-messiri',
+    label: 'المسیری',
+    family: 'El Messiri',
+    styleTag: 'ادبی',
+    googleFamilyParam: 'El+Messiri:wght@400;500;600;700',
+  },
+  {
+    id: 'readex-pro',
+    label: 'ریدکس پرو',
+    family: 'Readex Pro',
+    styleTag: 'مدرن خوانا',
+    googleFamilyParam: 'Readex+Pro:wght@400;500;600;700',
+  },
+  {
+    id: 'changa',
+    label: 'چانگا',
+    family: 'Changa',
+    styleTag: 'تیتر هندسی',
+    googleFamilyParam: 'Changa:wght@400;500;600;700',
+  },
+  {
+    id: 'harmattan',
+    label: 'هرمتان',
+    family: 'Harmattan',
+    styleTag: 'آموزشی',
+    googleFamilyParam: 'Harmattan:wght@400;500;600;700',
+  },
+  {
+    id: 'lateef',
+    label: 'لطیف',
+    family: 'Lateef',
+    styleTag: 'نسخ ظریف',
+    googleFamilyParam: 'Lateef:wght@400;500;600;700',
+  },
+  {
+    id: 'lalezar',
+    label: 'لاله‌زار',
+    family: 'Lalezar',
+    styleTag: 'تیتر پررنگ',
+    googleFamilyParam: 'Lalezar',
+  },
+];
+
 const DB_NAME = 'ansah_custom_font_v1';
 const STORE_NAME = 'fonts';
 const RECORD_KEY = 'active_arabic_font';
+const PRESET_STORAGE_KEY = 'ansah_preset_font_v1';
 
 interface StoredFontRecord {
   name: string;
@@ -15,6 +153,7 @@ interface StoredFontRecord {
 }
 
 let activeFontFace: FontFace | null = null;
+const loadedPresetIds = new Set<string>(['noto-naskh-arabic']);
 
 function openFontDb(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
@@ -95,11 +234,105 @@ async function deleteFontRecord(): Promise<void> {
   }
 }
 
+function savePresetFontId(id: string | null): void {
+  try {
+    if (id) {
+      window.localStorage.setItem(PRESET_STORAGE_KEY, id);
+    } else {
+      window.localStorage.removeItem(PRESET_STORAGE_KEY);
+    }
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+function readPresetFontId(): string | null {
+  try {
+    const id = window.localStorage.getItem(PRESET_STORAGE_KEY);
+    return id && PRESET_ARABIC_FONTS.some((f) => f.id === id) ? id : null;
+  } catch {
+    return null;
+  }
+}
+
 function setRootAppFonts(persianStack: string, arabicStack: string): void {
   if (typeof document !== 'undefined') {
     document.documentElement.style.setProperty('--font-persian-active', persianStack);
     document.documentElement.style.setProperty('--font-arabic-active', arabicStack);
   }
+}
+
+function clearCustomFontFace(): void {
+  if (activeFontFace && typeof document !== 'undefined' && document.fonts) {
+    try {
+      document.fonts.delete(activeFontFace);
+    } catch {
+      // Ignore removal errors
+    }
+  }
+  activeFontFace = null;
+}
+
+export function ensurePresetFontLink(font: PresetArabicFont): void {
+  if (typeof document === 'undefined') return;
+  if (loadedPresetIds.has(font.id)) return;
+  const linkId = `ansah-gfont-${font.id}`;
+  if (document.getElementById(linkId)) {
+    loadedPresetIds.add(font.id);
+    return;
+  }
+  const link = document.createElement('link');
+  link.id = linkId;
+  link.rel = 'stylesheet';
+  link.href = `https://fonts.googleapis.com/css2?family=${font.googleFamilyParam}&display=swap`;
+  document.head.appendChild(link);
+  loadedPresetIds.add(font.id);
+}
+
+export function preloadAllPresetFontLinks(): void {
+  for (const font of PRESET_ARABIC_FONTS) {
+    ensurePresetFontLink(font);
+  }
+}
+
+function applyPresetFontToRoot(font: PresetArabicFont): void {
+  clearCustomFontFace();
+  ensurePresetFontLink(font);
+  if (font.id === 'noto-naskh-arabic') {
+    setRootAppFonts(DEFAULT_PERSIAN_FONT_STACK, DEFAULT_ARABIC_FONT_STACK);
+  } else {
+    setRootAppFonts(
+      `"${font.family}", ${DEFAULT_PERSIAN_FONT_STACK}`,
+      `"${font.family}", ${DEFAULT_ARABIC_FONT_STACK}`
+    );
+  }
+}
+
+export async function selectPresetArabicFont(fontId: string): Promise<string | null> {
+  const font = PRESET_ARABIC_FONTS.find((f) => f.id === fontId);
+  if (!font) return null;
+
+  await deleteFontRecord();
+  applyPresetFontToRoot(font);
+
+  if (font.id === 'noto-naskh-arabic') {
+    savePresetFontId(null);
+    return null;
+  }
+
+  savePresetFontId(font.id);
+  // منتظر می‌مانیم تا فونت آماده شود (بدون متوقف کردن برنامه در حالت آفلاین)
+  if (typeof document !== 'undefined' && document.fonts?.load) {
+    try {
+      await Promise.race([
+        document.fonts.load(`600 18px "${font.family}"`),
+        new Promise((resolve) => window.setTimeout(resolve, 1800)),
+      ]);
+    } catch {
+      // Fallback gracefully when offline
+    }
+  }
+  return font.label;
 }
 
 async function registerBufferAsActiveFont(buffer: ArrayBuffer): Promise<void> {
@@ -109,13 +342,7 @@ async function registerBufferAsActiveFont(buffer: ArrayBuffer): Promise<void> {
   const face = new FontFace(CUSTOM_FAMILY_NAME, buffer.slice(0));
   const loaded = await face.load();
 
-  if (activeFontFace) {
-    try {
-      document.fonts.delete(activeFontFace);
-    } catch {
-      // Ignore removal errors
-    }
-  }
+  clearCustomFontFace();
   document.fonts.add(loaded);
   activeFontFace = loaded;
   setRootAppFonts(
@@ -125,31 +352,34 @@ async function registerBufferAsActiveFont(buffer: ArrayBuffer): Promise<void> {
 }
 
 export function applyDefaultArabicFont(): void {
-  if (activeFontFace && typeof document !== 'undefined' && document.fonts) {
-    try {
-      document.fonts.delete(activeFontFace);
-    } catch {
-      // Ignore removal errors
-    }
-  }
-  activeFontFace = null;
+  clearCustomFontFace();
   setRootAppFonts(DEFAULT_PERSIAN_FONT_STACK, DEFAULT_ARABIC_FONT_STACK);
 }
 
 export async function restoreSavedCustomFont(): Promise<string | null> {
+  // اولویت با فونت سفارشی آپلودشده (.otf/.ttf)، سپس فونت پیش‌فرض انتخاب‌شده از لیست
   const rec = await readFontRecord();
-  if (!rec) {
-    applyDefaultArabicFont();
-    return null;
+  if (rec) {
+    try {
+      await registerBufferAsActiveFont(rec.buffer);
+      return rec.name;
+    } catch {
+      applyDefaultArabicFont();
+      await deleteFontRecord();
+    }
   }
-  try {
-    await registerBufferAsActiveFont(rec.buffer);
-    return rec.name;
-  } catch {
-    applyDefaultArabicFont();
-    await deleteFontRecord();
-    return null;
+
+  const presetId = readPresetFontId();
+  if (presetId) {
+    const preset = PRESET_ARABIC_FONTS.find((f) => f.id === presetId);
+    if (preset) {
+      applyPresetFontToRoot(preset);
+      return preset.id === 'noto-naskh-arabic' ? null : preset.label;
+    }
   }
+
+  applyDefaultArabicFont();
+  return null;
 }
 
 export async function installCustomFontFile(file: File): Promise<string> {
@@ -175,6 +405,7 @@ export async function installCustomFontFile(file: File): Promise<string> {
     throw new Error('فایل فونت معتبر نیست یا قابل بارگذاری نبود. از حالت پیش‌فرض استفاده کنید.');
   }
 
+  savePresetFontId(null);
   const displayName = rawName.replace(/\.(otf|ttf)$/i, '').trim() || 'فونت سفارشی';
   try {
     await saveFontRecord({ name: displayName, buffer });
@@ -185,6 +416,7 @@ export async function installCustomFontFile(file: File): Promise<string> {
 }
 
 export async function resetToDefaultArabicFont(): Promise<void> {
+  savePresetFontId(null);
   applyDefaultArabicFont();
   await deleteFontRecord();
 }
