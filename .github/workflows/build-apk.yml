@@ -37,9 +37,9 @@ jobs:
           path: |
             ~/.gradle/caches
             ~/.gradle/wrapper
-          key: ${{ runner.os }}-gradle-${{ hashFiles('android/**/*.gradle*', 'android/**/gradle-wrapper.properties') }}
+          key: ${{ runner.os }}-gradle-cap-v2-${{ hashFiles('package-lock.json', 'android/**/*.gradle*', 'android/**/gradle-wrapper.properties') }}
           restore-keys: |
-            ${{ runner.os }}-gradle-
+            ${{ runner.os }}-gradle-cap-v2-
 
       - name: Install dependencies and build Vite app
         run: |
@@ -55,12 +55,34 @@ jobs:
 
       - name: Initialize Capacitor Android project
         run: |
+          set -e
           APP_NAME=$(node -e "try{const c=require('./capacitor.config.json');console.log(c.appName||'Ansah')}catch{console.log('Ansah')}")
           APP_ID=$(node -e "try{const c=require('./capacitor.config.json');console.log(c.appId||'com.example.ansah')}catch{console.log('com.example.ansah')}")
-          npm install --no-save --legacy-peer-deps @capacitor/core @capacitor/cli @capacitor/android
+          CAP_VER=$(node -e "try{const p=require('./package.json');const d={...p.dependencies,...p.devDependencies};const v=(d['@capacitor/android']||d['@capacitor/core']||'').replace(/^[\^~]/,'');console.log(v)}catch{}")
+          if [ -n "$CAP_VER" ]; then
+            npm install --no-save --legacy-peer-deps "@capacitor/core@${CAP_VER}" "@capacitor/cli@${CAP_VER}" "@capacitor/android@${CAP_VER}"
+          else
+            npm install --no-save --legacy-peer-deps @capacitor/core @capacitor/cli @capacitor/android
+          fi
           npx cap init "$APP_NAME" "$APP_ID" --web-dir=www
           npx cap add android
-          npx cap copy android
+          npx cap sync android
+
+      - name: Bump Android versionCode and versionName
+        run: |
+          set -e
+          BASE_VER=$(node -e "try{const p=require('./package.json');console.log((p.version||'1.0.0').replace(/-.*$/,''))}catch{console.log('1.0.0')}")
+          RUN_NUM="${{ github.run_number }}"
+          NEW_VER="${BASE_VER}.${RUN_NUM}"
+          GRADLE_FILE="android/app/build.gradle"
+          test -f "$GRADLE_FILE"
+
+          sed -i "s/versionCode [0-9]\+/versionCode ${RUN_NUM}/g" "$GRADLE_FILE"
+          sed -i "s/versionName \"[^\"]*\"/versionName \"${NEW_VER}\"/g" "$GRADLE_FILE"
+
+          echo "APP_VERSION=${NEW_VER}" >> "$GITHUB_ENV"
+          echo "APK_NAME=ansah-v${NEW_VER}-build${RUN_NUM}.apk" >> "$GITHUB_ENV"
+          echo "Set versionCode=${RUN_NUM} and versionName=${NEW_VER}"
 
       - name: Apply app icon if present
         run: |
@@ -108,26 +130,31 @@ jobs:
           cd android
           chmod +x gradlew
           ./gradlew assembleDebug --max-workers=2 --stacktrace
+          cp app/build/outputs/apk/debug/app-debug.apk "../${APK_NAME}"
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: app-debug-apk
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          name: app-debug-apk-${{ github.run_number }}
+          path: ${{ env.APK_NAME }}
           if-no-files-found: error
 
-      - name: Update rolling Release on push or manual run
+      - name: Create versioned Release on push or manual run
         if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: latest-apk
-          name: Latest Debug APK (Ansah)
-          body: "به‌روزرسانی خودکار فایل APK از آخرین بیلد شاخه main."
-          files: android/app/build/outputs/apk/debug/app-debug.apk
-          make_latest: "false"
+          tag_name: v${{ env.APP_VERSION }}
+          name: Ansah v${{ env.APP_VERSION }} (build #${{ github.run_number }})
+          body: |
+            نسخه خودکار ساخته شده از شاخه `main`.
+            - Commit: `${{ github.sha }}`
+            - Version Name: `${{ env.APP_VERSION }}`
+            - Version Code: `${{ github.run_number }}`
+          files: ${{ env.APK_NAME }}
+          make_latest: "true"
 
       - name: Upload APK to published Release
         if: github.event_name == 'release'
         uses: softprops/action-gh-release@v2
         with:
-          files: android/app/build/outputs/apk/debug/app-debug.apk
+          files: ${{ env.APK_NAME }}
