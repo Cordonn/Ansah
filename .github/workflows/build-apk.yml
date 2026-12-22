@@ -31,6 +31,16 @@ jobs:
           distribution: temurin
           java-version: 21
 
+      - name: Cache Gradle packages
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: ${{ runner.os }}-gradle-${{ hashFiles('android/**/*.gradle*', 'android/**/gradle-wrapper.properties') }}
+          restore-keys: |
+            ${{ runner.os }}-gradle-
+
       - name: Install dependencies and build Vite app
         run: |
           npm install --no-audit --no-fund --legacy-peer-deps
@@ -55,18 +65,39 @@ jobs:
       - name: Apply app icon if present
         run: |
           ICON_SRC=$(node -e "try{const c=require('./app-config.json');console.log(c.iconPath||'')}catch{}")
+          if [ -z "$ICON_SRC" ] && [ -f "public/icon.png" ]; then
+            ICON_SRC="public/icon.png"
+          fi
+
           if [ -n "$ICON_SRC" ] && [ -f "$ICON_SRC" ]; then
-            npm install --no-save --legacy-peer-deps @capacitor/assets
             mkdir -p assets
             cp "$ICON_SRC" assets/icon.png
+            npm install --no-save --legacy-peer-deps @capacitor/assets || true
             npx capacitor-assets generate --android --iconBackgroundColor '#ffffff' --iconBackgroundColorDark '#0f172a' || true
+
+            sudo apt-get update -qq && sudo apt-get install -y -qq imagemagick
+            RES="android/app/src/main/res"
+            declare -A SIZES=(
+              ["mipmap-mdpi"]=48
+              ["mipmap-hdpi"]=72
+              ["mipmap-xhdpi"]=96
+              ["mipmap-xxhdpi"]=144
+              ["mipmap-xxxhdpi"]=192
+            )
+            for dir in "${!SIZES[@]}"; do
+              sz="${SIZES[$dir]}"
+              mkdir -p "$RES/$dir"
+              convert "$ICON_SRC" -resize "${sz}x${sz}!" "$RES/$dir/ic_launcher.png"
+              convert "$ICON_SRC" -resize "${sz}x${sz}!" "$RES/$dir/ic_launcher_round.png"
+              convert "$ICON_SRC" -resize "${sz}x${sz}!" "$RES/$dir/ic_launcher_foreground.png"
+            done
           fi
 
       - name: Build Debug APK
         run: |
           cd android
           chmod +x gradlew
-          ./gradlew assembleDebug
+          ./gradlew assembleDebug --max-workers=2 --stacktrace
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
