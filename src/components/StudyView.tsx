@@ -87,6 +87,16 @@ export function StudyView({
   const [stageSize, setStageSize] = useState({ width: 0, height: 0 });
   const [animSeed, setAnimSeed] = useState(0);
 
+  const rootRef = useRef<HTMLDivElement | null>(null);
+  const headerRef = useRef<HTMLElement | null>(null);
+  const footerRef = useRef<HTMLElement | null>(null);
+  const navRowRef = useRef<HTMLDivElement | null>(null);
+  const revealButtonsRef = useRef<HTMLDivElement | null>(null);
+  const revealOuterRef = useRef<HTMLDivElement | null>(null);
+  const revealInnerRef = useRef<HTMLDivElement | null>(null);
+  const meaningTextRef = useRef<HTMLParagraphElement | null>(null);
+  const noteTextRef = useRef<HTMLParagraphElement | null>(null);
+
   const stageRef = useRef<HTMLDivElement | null>(null);
   const rowRef = useRef<HTMLDivElement | null>(null);
   const wordRefs = useRef<(HTMLButtonElement | null)[]>([]);
@@ -100,6 +110,9 @@ export function StudyView({
     setShowMeaning(false);
     setShowNote(false);
     setTouchStage('none');
+    if (revealOuterRef.current) {
+      revealOuterRef.current.scrollTop = 0;
+    }
   }, []);
 
   useEffect(() => {
@@ -382,14 +395,192 @@ export function StudyView({
     setCallouts(result.items);
   }, [activeWord, currentSentence, selectedWordIdx]);
 
+  const displayMeaning =
+    revealMode === 'touch' ? touchStage === 'meaning' : showMeaning;
+  const displayNote =
+    hasNote && (revealMode === 'touch' ? touchStage === 'note' : showNote);
+
+  /**
+   * محاسبه بزرگ‌ترین اندازه فونت ممکن برای متن پایین (معنا و نکته)
+   * متناسب با عرض و ارتفاع در دسترس در هر شرایطی (عمودی، افقی، دکمه‌ای، لمسی، همزمان یا تکی)
+   * تا هیچ متنی از دست نرود و در صورت وجود فضا، متن تا حد ممکن بزرگ و خوانا باشد.
+   */
+  const fitBottomText = useCallback(() => {
+    const outerEl = revealOuterRef.current;
+    const innerEl = revealInnerRef.current;
+    const rootEl = rootRef.current;
+    if (!outerEl || !innerEl || !rootEl) return;
+
+    const meaningEl = displayMeaning ? meaningTextRef.current : null;
+    const noteEl = displayNote ? noteTextRef.current : null;
+    if (!meaningEl && !noteEl) {
+      outerEl.style.maxHeight = '';
+      outerEl.style.overflowY = '';
+      outerEl.style.justifyContent = '';
+      outerEl.scrollTop = 0;
+      return;
+    }
+
+    const rootH = rootEl.clientHeight;
+    const rootW = rootEl.clientWidth;
+    if (rootH < 80 || rootW < 80) return;
+
+    const headerH = headerRef.current?.offsetHeight ?? 48;
+    const otherFooterH =
+      navPosition === 'center'
+        ? (navRowRef.current?.offsetHeight ?? 40) + 18
+        : (revealMode === 'buttons'
+            ? (revealButtonsRef.current?.offsetHeight ?? 40) + 6
+            : 0) + 16;
+
+    const usableH = Math.max(100, rootH - headerH - otherFooterH);
+    const isLandscape =
+      orientation === 'landscape' || (rootW > rootH && rootH < 520);
+    const hasArrows = selectedWordIdx !== null;
+
+    const idealH = Math.max(
+      44,
+      Math.round(
+        usableH *
+          (hasArrows
+            ? isLandscape
+              ? 0.36
+              : 0.34
+            : isLandscape
+              ? 0.44
+              : 0.42)
+      )
+    );
+    const minSentenceReserve = hasArrows
+      ? isLandscape
+        ? 124
+        : 185
+      : isLandscape
+        ? 64
+        : 88;
+    const hardMaxH = Math.min(
+      Math.max(idealH, usableH - minSentenceReserve),
+      Math.max(idealH, usableH - 56)
+    );
+
+    const bothVisible = Boolean(meaningEl && noteEl);
+    const hardCeiling = isLandscape ? 46 : rootW >= 768 ? 56 : 44;
+    const maxFont = bothVisible ? Math.round(hardCeiling * 0.82) : hardCeiling;
+    const comfortableMin = meaningScrollable ? (isLandscape ? 14 : 15) : 10;
+    const preferredThreshold = isLandscape ? 17 : 19;
+
+    // باز کردن موقت محدودیت‌ها برای اندازه‌گیری واقعی ارتفاع و عرض
+    outerEl.style.maxHeight = 'none';
+    outerEl.style.overflowY = 'visible';
+    outerEl.style.justifyContent = 'center';
+
+    const availWidth = Math.max(
+      60,
+      innerEl.clientWidth || outerEl.clientWidth - 8
+    );
+
+    const applySize = (size: number) => {
+      const mainLh =
+        size >= 26
+          ? '1.38'
+          : size >= 18
+            ? '1.42'
+            : size >= 13
+              ? '1.36'
+              : '1.28';
+      if (meaningEl && noteEl) {
+        meaningEl.style.fontSize = `${size}px`;
+        meaningEl.style.lineHeight = mainLh;
+        const noteSize = Math.max(10, Math.round(size * 0.8));
+        noteEl.style.fontSize = `${noteSize}px`;
+        noteEl.style.lineHeight = noteSize >= 18 ? '1.38' : '1.3';
+      } else if (meaningEl) {
+        meaningEl.style.fontSize = `${size}px`;
+        meaningEl.style.lineHeight = mainLh;
+      } else if (noteEl) {
+        noteEl.style.fontSize = `${size}px`;
+        noteEl.style.lineHeight = mainLh;
+      }
+    };
+
+    const fitsIn = (limitH: number) =>
+      innerEl.scrollHeight <= Math.max(20, limitH - 6) &&
+      innerEl.scrollWidth <= availWidth + 1;
+
+    const searchMaxFit = (loInit: number, hiInit: number, limitH: number) => {
+      let lo = loInit;
+      let hi = Math.max(loInit, hiInit);
+      let best: number | null = null;
+      while (lo <= hi) {
+        const mid = Math.floor((lo + hi) / 2);
+        applySize(mid);
+        if (fitsIn(limitH)) {
+          best = mid;
+          lo = mid + 1;
+        } else {
+          hi = mid - 1;
+        }
+      }
+      return best;
+    };
+
+    const finalize = (size: number, maxH: number, scrollable: boolean) => {
+      applySize(size);
+      outerEl.style.maxHeight = `${maxH}px`;
+      outerEl.style.overflowY = scrollable ? 'auto' : 'visible';
+      outerEl.style.justifyContent = scrollable ? 'flex-start' : 'center';
+      if (!scrollable) {
+        outerEl.scrollTop = 0;
+      }
+    };
+
+    // مرحله اول: جا دادن با بزرگ‌ترین فونت در ارتفاع ایده‌آل (برای حفظ تعادل و فضای فلش‌ها)
+    const idealFit = searchMaxFit(comfortableMin, maxFont, idealH);
+    if (idealFit !== null && idealFit >= preferredThreshold) {
+      finalize(idealFit, idealH, false);
+      return;
+    }
+
+    // مرحله دوم: اگر متن طولانی‌تر بود، از حداکثر ارتفاع مجاز استفاده کن تا متن بزرگ بماند
+    const expandedFit = searchMaxFit(comfortableMin, maxFont, hardMaxH);
+    if (expandedFit !== null) {
+      finalize(expandedFit, hardMaxH, false);
+      return;
+    }
+
+    // مرحله سوم: متن بسیار بلند — یا اسکرول خوانا (وقتی فعال است) یا کوچک‌سازی تا نمایش کامل
+    if (meaningScrollable) {
+      finalize(comfortableMin, hardMaxH, true);
+      return;
+    }
+
+    const emergencyMaxH = Math.max(hardMaxH, usableH - 48);
+    const emergencyFit = searchMaxFit(8, comfortableMin, emergencyMaxH);
+    if (emergencyFit !== null) {
+      finalize(emergencyFit, emergencyMaxH, false);
+    } else {
+      finalize(8, emergencyMaxH, true);
+    }
+  }, [
+    displayMeaning,
+    displayNote,
+    meaningScrollable,
+    navPosition,
+    orientation,
+    revealMode,
+    selectedWordIdx,
+  ]);
+
   const recalcAll = useCallback(() => {
     fitSentenceToSingleLine();
     computeArrows();
   }, [computeArrows, fitSentenceToSingleLine]);
 
   useLayoutEffect(() => {
+    fitBottomText();
     recalcAll();
   }, [
+    fitBottomText,
     recalcAll,
     sentenceIndex,
     selectedWordIdx,
@@ -403,29 +594,46 @@ export function StudyView({
     allowSimultaneous,
     animSeed,
     orientation,
+    currentSentence?.meaning,
+    currentSentence?.note,
   ]);
 
   useEffect(() => {
     const stageEl = stageRef.current;
-    if (!stageEl) return;
+    const rootEl = rootRef.current;
+    if (!stageEl || !rootEl) return;
 
-    const ro = new ResizeObserver(() => {
+    const stageRo = new ResizeObserver(() => {
       recalcAll();
     });
-    ro.observe(stageEl);
-    window.addEventListener('resize', recalcAll);
-    window.addEventListener('orientationchange', recalcAll);
+    stageRo.observe(stageEl);
+
+    const rootRo = new ResizeObserver(() => {
+      fitBottomText();
+      recalcAll();
+    });
+    rootRo.observe(rootEl);
+
+    const handleViewportChange = () => {
+      fitBottomText();
+      recalcAll();
+    };
+
+    window.addEventListener('resize', handleViewportChange);
+    window.addEventListener('orientationchange', handleViewportChange);
     if (document.fonts && document.fonts.ready) {
       document.fonts.ready.then(() => {
+        fitBottomText();
         recalcAll();
       });
     }
     return () => {
-      ro.disconnect();
-      window.removeEventListener('resize', recalcAll);
-      window.removeEventListener('orientationchange', recalcAll);
+      stageRo.disconnect();
+      rootRo.disconnect();
+      window.removeEventListener('resize', handleViewportChange);
+      window.removeEventListener('orientationchange', handleViewportChange);
     };
-  }, [recalcAll]);
+  }, [fitBottomText, recalcAll]);
 
   const handleWordClick = (idx: number) => {
     if (selectedWordIdx === idx) {
@@ -437,12 +645,6 @@ export function StudyView({
     }
   };
 
-  const displayMeaning =
-    revealMode === 'touch' ? touchStage === 'meaning' : showMeaning;
-  const displayNote =
-    hasNote && (revealMode === 'touch' ? touchStage === 'note' : showNote);
-  const compactReveal = revealMode === 'buttons' && allowSimultaneous;
-
   const surfaceBorderClass = isDarkBg ? 'border-white/15' : 'border-[#dbe4f5]';
   const navBtnClass = isDarkBg
     ? 'inline-flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-md border border-white/20 bg-white/10 text-white transition-colors duration-150 hover:bg-white/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60 disabled:cursor-not-allowed disabled:opacity-35'
@@ -451,36 +653,27 @@ export function StudyView({
     ? 'inline-flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-md border border-white/20 bg-white/10 text-white transition-colors duration-150 hover:bg-white/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60'
     : 'inline-flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-md border border-[#dbe4f5] bg-white text-[#4560a3] transition-colors duration-150 hover:bg-[#f2f6fd] hover:text-[#16388f] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#16388f]';
 
-  const scrollBoxClass = meaningScrollable
-    ? orientation === 'landscape'
-      ? 'max-h-[108px] overflow-y-auto overscroll-contain touch-pan-y'
-      : 'max-h-[28vh] overflow-y-auto overscroll-contain touch-pan-y'
-    : 'overflow-visible';
-
   const renderRevealContent = (interactiveTouch: boolean) => {
     const hasVisibleText = displayMeaning || displayNote;
     const textBlock = hasVisibleText ? (
-      <div className="callout-enter space-y-0.5 text-center">
+      <div
+        ref={revealInnerRef}
+        className="callout-enter w-full space-y-1 py-0.5 text-center"
+      >
         {displayMeaning && currentSentence && (
           <p
+            ref={meaningTextRef}
             style={{ color: colors.meaningText }}
-            className={
-              compactReveal
-                ? 'text-xs font-semibold leading-snug sm:text-sm'
-                : 'text-base font-bold leading-relaxed sm:text-lg md:text-xl'
-            }
+            className="break-words font-bold [overflow-wrap:anywhere]"
           >
             {currentSentence.meaning}
           </p>
         )}
         {displayNote && currentSentence?.note?.trim() && (
           <p
+            ref={noteTextRef}
             style={{ color: colors.noteText }}
-            className={
-              compactReveal
-                ? 'text-[11px] font-normal leading-snug sm:text-xs'
-                : 'text-[15px] font-semibold leading-relaxed sm:text-base md:text-lg'
-            }
+            className="break-words font-semibold [overflow-wrap:anywhere]"
           >
             {currentSentence.note.trim()}
           </p>
@@ -491,6 +684,7 @@ export function StudyView({
     if (interactiveTouch) {
       return (
         <div
+          ref={revealOuterRef}
           role="button"
           tabIndex={0}
           onClick={handleTouchAreaTap}
@@ -501,9 +695,9 @@ export function StudyView({
             }
           }}
           aria-label="نمایش معنا یا نکته"
-          className={`flex min-h-[46px] w-full cursor-pointer select-none flex-col items-center justify-center rounded-lg px-2 py-1 transition-colors focus-visible:outline-none focus-visible:ring-2 ${
+          className={`flex min-h-[48px] w-full cursor-pointer select-none flex-col items-center justify-center rounded-lg px-1.5 py-0.5 overscroll-contain touch-pan-y transition-colors focus-visible:outline-none focus-visible:ring-2 ${
             isDarkBg ? 'focus-visible:ring-white/40' : 'focus-visible:ring-[#16388f]/25'
-          } ${scrollBoxClass}`}
+          }`}
         >
           {textBlock}
         </div>
@@ -511,7 +705,14 @@ export function StudyView({
     }
 
     if (!textBlock) return null;
-    return <div className={`w-full px-2 ${scrollBoxClass}`}>{textBlock}</div>;
+    return (
+      <div
+        ref={revealOuterRef}
+        className="w-full px-1 overscroll-contain touch-pan-y"
+      >
+        {textBlock}
+      </div>
+    );
   };
 
   const firstBtn = (
@@ -567,7 +768,10 @@ export function StudyView({
   );
 
   const meaningNoteButtons = (
-    <div className="mx-0.5 flex items-center gap-1.5 sm:mx-2 sm:gap-2">
+    <div
+      ref={revealButtonsRef}
+      className="mx-0.5 flex items-center gap-1.5 sm:mx-2 sm:gap-2"
+    >
       <button
         type="button"
         onClick={handleToggleMeaning}
@@ -600,6 +804,7 @@ export function StudyView({
 
   return (
     <div
+      ref={rootRef}
       style={{ backgroundColor: colors.studyBg }}
       className={`flex h-full flex-col overflow-hidden ${
         isDarkBg ? 'text-white' : 'text-[#16388f]'
@@ -607,6 +812,7 @@ export function StudyView({
     >
       {/* نوار بالای فشرده */}
       <header
+        ref={headerRef}
         className={`shrink-0 border-b px-2.5 py-2 sm:px-5 ${surfaceBorderClass}`}
         style={{
           backgroundColor: isDarkBg ? 'rgba(255,255,255,0.04)' : colors.studyBg,
@@ -893,7 +1099,8 @@ export function StudyView({
 
           {/* نوار پایین: قابل تنظیم در وسط یا کناره‌ها (افقی/عمودی) و حالت دکمه‌ای یا لمسی */}
           <footer
-            className={`shrink-0 border-t px-2.5 py-1.5 sm:px-5 sm:py-2 ${surfaceBorderClass}`}
+            ref={footerRef}
+            className={`shrink-0 border-t px-2 py-1.5 sm:px-4 sm:py-2 ${surfaceBorderClass}`}
             style={{
               backgroundColor: isDarkBg
                 ? 'rgba(255,255,255,0.05)'
@@ -901,10 +1108,13 @@ export function StudyView({
             }}
           >
             {navPosition === 'center' ? (
-              <div className="mx-auto flex max-w-5xl flex-col items-center gap-1">
+              <div className="flex w-full flex-col items-center gap-1">
                 {renderRevealContent(revealMode === 'touch')}
 
-                <div className="flex w-full items-center justify-center gap-1.5 sm:gap-2.5">
+                <div
+                  ref={navRowRef}
+                  className="flex w-full items-center justify-center gap-1.5 sm:gap-2.5"
+                >
                   {firstBtn}
                   {prevBtn}
                   {revealMode === 'buttons' && meaningNoteButtons}
@@ -913,7 +1123,7 @@ export function StudyView({
                 </div>
               </div>
             ) : (
-              <div className="mx-auto flex w-full max-w-5xl items-center justify-between gap-2">
+              <div className="flex w-full items-center justify-between gap-2">
                 {/* سمت راست (RTL start): اولین و قبلی */}
                 <div
                   className={
