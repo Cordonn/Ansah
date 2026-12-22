@@ -37,9 +37,9 @@ jobs:
           path: |
             ~/.gradle/caches
             ~/.gradle/wrapper
-          key: ${{ runner.os }}-gradle-cap7-v3-${{ hashFiles('package-lock.json', 'android/**/*.gradle*', 'android/**/gradle-wrapper.properties') }}
+          key: ${{ runner.os }}-gradle-cap7-v4-${{ hashFiles('package-lock.json', 'android/**/*.gradle*', 'android/**/gradle-wrapper.properties') }}
           restore-keys: |
-            ${{ runner.os }}-gradle-cap7-v3-
+            ${{ runner.os }}-gradle-cap7-v4-
 
       - name: Install dependencies and build Vite app
         run: |
@@ -68,6 +68,10 @@ jobs:
           npx cap init "$APP_NAME" "$APP_ID" --web-dir=www
           npx cap add android
           npx cap sync android
+
+          echo "--- Checking capacitor-android module ---"
+          ls -la node_modules/@capacitor/android/android/build.gradle || true
+          cat android/capacitor.settings.gradle || true
 
       - name: Bump Android versionCode and versionName
         run: |
@@ -101,11 +105,6 @@ jobs:
 
           echo "Using ICON_SRC: '$ICON_SRC'"
           test -n "$ICON_SRC" && test -f "$ICON_SRC"
-
-          mkdir -p assets
-          cp "$ICON_SRC" assets/icon.png
-          npm install --no-save --legacy-peer-deps @capacitor/assets || true
-          npx capacitor-assets generate --android --iconBackgroundColor '#ffffff' --iconBackgroundColorDark '#0f172a' || true
 
           sudo apt-get update -qq && sudo apt-get install -y -qq imagemagick
           RES="android/app/src/main/res"
