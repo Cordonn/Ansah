@@ -37,9 +37,9 @@ jobs:
           path: |
             ~/.gradle/caches
             ~/.gradle/wrapper
-          key: ${{ runner.os }}-gradle-cap-v2-${{ hashFiles('package-lock.json', 'android/**/*.gradle*', 'android/**/gradle-wrapper.properties') }}
+          key: ${{ runner.os }}-gradle-cap7-v3-${{ hashFiles('package-lock.json', 'android/**/*.gradle*', 'android/**/gradle-wrapper.properties') }}
           restore-keys: |
-            ${{ runner.os }}-gradle-cap-v2-
+            ${{ runner.os }}-gradle-cap7-v3-
 
       - name: Install dependencies and build Vite app
         run: |
@@ -59,11 +59,12 @@ jobs:
           APP_NAME=$(node -e "try{const c=require('./capacitor.config.json');console.log(c.appName||'Ansah')}catch{console.log('Ansah')}")
           APP_ID=$(node -e "try{const c=require('./capacitor.config.json');console.log(c.appId||'com.example.ansah')}catch{console.log('com.example.ansah')}")
           CAP_VER=$(node -e "try{const p=require('./package.json');const d={...p.dependencies,...p.devDependencies};const v=(d['@capacitor/android']||d['@capacitor/core']||'').replace(/^[\^~]/,'');console.log(v)}catch{}")
-          if [ -n "$CAP_VER" ]; then
-            npm install --no-save --legacy-peer-deps "@capacitor/core@${CAP_VER}" "@capacitor/cli@${CAP_VER}" "@capacitor/android@${CAP_VER}"
-          else
-            npm install --no-save --legacy-peer-deps @capacitor/core @capacitor/cli @capacitor/android
+          if [ -z "$CAP_VER" ]; then
+            CAP_VER="7.4.3"
           fi
+          echo "Using Capacitor version: ${CAP_VER}"
+          npm install --no-save --legacy-peer-deps "@capacitor/core@${CAP_VER}" "@capacitor/cli@${CAP_VER}" "@capacitor/android@${CAP_VER}"
+          rm -rf android
           npx cap init "$APP_NAME" "$APP_ID" --web-dir=www
           npx cap add android
           npx cap sync android
@@ -71,7 +72,7 @@ jobs:
       - name: Bump Android versionCode and versionName
         run: |
           set -e
-          BASE_VER=$(node -e "try{const p=require('./package.json');console.log((p.version||'1.0.0').replace(/-.*$/,''))}catch{console.log('1.0.0')}")
+          BASE_VER=$(node -e "try{const p=require('./package.json');const v=(p.version||'1.0.0').replace(/-.*$/,'');console.log(v==='0.0.0'?'1.0.0':v)}catch{console.log('1.0.0')}")
           RUN_NUM="${{ github.run_number }}"
           NEW_VER="${BASE_VER}.${RUN_NUM}"
           GRADLE_FILE="android/app/build.gradle"
