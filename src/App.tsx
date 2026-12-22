@@ -1,0 +1,270 @@
+/**
+ * @license
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+import { useCallback, useEffect, useState } from 'react';
+import { StudyView } from './components/StudyView';
+import { TopicMenu } from './components/TopicMenu';
+import {
+  BookmarkRef,
+  GitHubConfig,
+  TopicItem,
+} from './data/topics';
+import { downloadStandaloneHtml } from './utils/exportStandaloneHtml';
+import {
+  DEFAULT_GITHUB_CONFIG,
+  normalizeGitHubConfig,
+} from './utils/githubTopics';
+
+const TOPICS_STORAGE_KEY = 'arabic_learning_topics_v1';
+const BOOKMARKS_STORAGE_KEY = 'arabic_learning_bookmarks_v1';
+const PROGRESS_STORAGE_KEY = 'arabic_learning_progress_v1';
+const GITHUB_CONFIG_STORAGE_KEY = 'arabic_learning_github_cfg_v1';
+
+function loadTopics(): TopicItem[] {
+  try {
+    const raw = window.localStorage.getItem(TOPICS_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(
+      (item): item is TopicItem =>
+        Boolean(item) &&
+        typeof item === 'object' &&
+        (typeof item.id === 'string' || typeof item.id === 'number') &&
+        typeof item.titleAr === 'string' &&
+        Array.isArray(item.sentences)
+    ).map((item) => ({
+      ...item,
+      id: String(item.id),
+      titleFa: typeof item.titleFa === 'string' ? item.titleFa : '',
+    }));
+  } catch {
+    return [];
+  }
+}
+
+function loadBookmarks(): BookmarkRef[] {
+  try {
+    const raw = window.localStorage.getItem(BOOKMARKS_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter(
+        (item) =>
+          item &&
+          (typeof item.topicId === 'string' || typeof item.topicId === 'number') &&
+          typeof item.sentenceIndex === 'number'
+      )
+      .map((item) => ({
+        topicId: String(item.topicId),
+        sentenceIndex: item.sentenceIndex,
+      }));
+  } catch {
+    return [];
+  }
+}
+
+function loadProgress(): Record<string, number> {
+  try {
+    const raw = window.localStorage.getItem(PROGRESS_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return {};
+    }
+    const clean: Record<string, number> = {};
+    for (const [k, v] of Object.entries(parsed)) {
+      if (typeof v === 'number' && v >= 0) {
+        clean[String(k)] = Math.floor(v);
+      }
+    }
+    return clean;
+  } catch {
+    return {};
+  }
+}
+
+function loadGitHubConfig(): GitHubConfig {
+  try {
+    const raw = window.localStorage.getItem(GITHUB_CONFIG_STORAGE_KEY);
+    if (!raw) return DEFAULT_GITHUB_CONFIG;
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object') return DEFAULT_GITHUB_CONFIG;
+    return normalizeGitHubConfig(parsed as Partial<GitHubConfig>);
+  } catch {
+    return DEFAULT_GITHUB_CONFIG;
+  }
+}
+
+export default function App() {
+  const [topics, setTopics] = useState<TopicItem[]>(() => loadTopics());
+  const [activeTopic, setActiveTopic] = useState<TopicItem | null>(null);
+  const [initialSentenceIndex, setInitialSentenceIndex] = useState(0);
+  const [bookmarks, setBookmarks] = useState<BookmarkRef[]>(() =>
+    loadBookmarks()
+  );
+  const [progress, setProgress] = useState<Record<string, number>>(() =>
+    loadProgress()
+  );
+  const [githubConfig, setGithubConfig] = useState<GitHubConfig>(() =>
+    loadGitHubConfig()
+  );
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(TOPICS_STORAGE_KEY, JSON.stringify(topics));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [topics]);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(
+        BOOKMARKS_STORAGE_KEY,
+        JSON.stringify(bookmarks)
+      );
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [bookmarks]);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(
+        PROGRESS_STORAGE_KEY,
+        JSON.stringify(progress)
+      );
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [progress]);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(
+        GITHUB_CONFIG_STORAGE_KEY,
+        JSON.stringify(githubConfig)
+      );
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [githubConfig]);
+
+  const isBookmarked = useCallback(
+    (topicId: string, sentenceIndex: number) =>
+      bookmarks.some(
+        (b) => b.topicId === topicId && b.sentenceIndex === sentenceIndex
+      ),
+    [bookmarks]
+  );
+
+  const toggleBookmark = useCallback((topicId: string, sentenceIndex: number) => {
+    setBookmarks((prev) => {
+      const exists = prev.some(
+        (b) => b.topicId === topicId && b.sentenceIndex === sentenceIndex
+      );
+      if (exists) {
+        return prev.filter(
+          (b) => !(b.topicId === topicId && b.sentenceIndex === sentenceIndex)
+        );
+      }
+      return [...prev, { topicId, sentenceIndex }];
+    });
+  }, []);
+
+  const removeBookmark = useCallback((topicId: string, sentenceIndex: number) => {
+    setBookmarks((prev) =>
+      prev.filter(
+        (b) => !(b.topicId === topicId && b.sentenceIndex === sentenceIndex)
+      )
+    );
+  }, []);
+
+  const handleProgressChange = useCallback(
+    (topicId: string, sentenceIndex: number) => {
+      setProgress((prev) => {
+        if (prev[topicId] === sentenceIndex) return prev;
+        return { ...prev, [topicId]: sentenceIndex };
+      });
+    },
+    []
+  );
+
+  // موضوعات جدید همیشه از بالای لیست اضافه می‌شوند
+  const handleAddTopics = useCallback((incoming: TopicItem[]) => {
+    if (incoming.length === 0) return;
+    setTopics((prev) => {
+      const incomingIds = new Set(incoming.map((t) => t.id));
+      const incomingFiles = new Set(
+        incoming
+          .map((t) => t.sourceFile)
+          .filter((f): f is string => Boolean(f))
+      );
+      const remaining = prev.filter(
+        (existing) =>
+          !incomingIds.has(existing.id) &&
+          !(existing.sourceFile && incomingFiles.has(existing.sourceFile))
+      );
+      return [...incoming, ...remaining];
+    });
+  }, []);
+
+  const handleDeleteTopic = useCallback((topicId: string) => {
+    setTopics((prev) => prev.filter((t) => t.id !== topicId));
+    setBookmarks((prev) => prev.filter((b) => b.topicId !== topicId));
+    setProgress((prev) => {
+      const next = { ...prev };
+      delete next[topicId];
+      return next;
+    });
+  }, []);
+
+  const handleSelectTopic = (topic: TopicItem, sentenceIdx?: number) => {
+    const saved = progress[topic.id] ?? 0;
+    const target =
+      typeof sentenceIdx === 'number'
+        ? sentenceIdx
+        : topic.sentences.length > 0
+          ? Math.min(saved, topic.sentences.length - 1)
+          : 0;
+    setInitialSentenceIndex(target);
+    setActiveTopic(topic);
+  };
+
+  const handleBack = () => {
+    setActiveTopic(null);
+    window.scrollTo({ top: 0, behavior: 'auto' });
+  };
+
+  if (activeTopic) {
+    return (
+      <StudyView
+        topic={activeTopic}
+        initialSentenceIndex={initialSentenceIndex}
+        isBookmarked={isBookmarked}
+        onToggleBookmark={toggleBookmark}
+        onProgressChange={handleProgressChange}
+        onBack={handleBack}
+      />
+    );
+  }
+
+  return (
+    <TopicMenu
+      topics={topics}
+      bookmarks={bookmarks}
+      progress={progress}
+      githubConfig={githubConfig}
+      onUpdateGitHubConfig={setGithubConfig}
+      onAddTopics={handleAddTopics}
+      onDeleteTopic={handleDeleteTopic}
+      onSelectTopic={handleSelectTopic}
+      onRemoveBookmark={removeBookmark}
+      onDownloadStandalone={() => downloadStandaloneHtml()}
+    />
+  );
+}

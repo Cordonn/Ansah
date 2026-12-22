@@ -1,0 +1,643 @@
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import {
+  ArrowRight,
+  Bookmark,
+  ChevronLeft,
+  ChevronRight,
+  ChevronsLeft,
+  ChevronsRight,
+} from 'lucide-react';
+import { TopicItem, stripDiacritics, toPersianDigits } from '../data/topics';
+import {
+  CalloutSpec,
+  Rect,
+  SolvedCallout,
+  solveCalloutLayout,
+} from '../utils/calloutSolver';
+
+interface StudyViewProps {
+  topic: TopicItem;
+  initialSentenceIndex?: number;
+  isBookmarked: (topicId: string, sentenceIndex: number) => boolean;
+  onToggleBookmark: (topicId: string, sentenceIndex: number) => void;
+  onProgressChange: (topicId: string, sentenceIndex: number) => void;
+  onBack: () => void;
+}
+
+export function StudyView({
+  topic,
+  initialSentenceIndex = 0,
+  isBookmarked,
+  onToggleBookmark,
+  onProgressChange,
+  onBack,
+}: StudyViewProps) {
+  const sentences = topic.sentences;
+  const total = sentences.length;
+  const safeInitial =
+    total > 0 ? Math.min(Math.max(0, initialSentenceIndex), total - 1) : 0;
+
+  const [sentenceIndex, setSentenceIndex] = useState(safeInitial);
+  const [selectedWordIdx, setSelectedWordIdx] = useState<number | null>(null);
+  const [showMeaning, setShowMeaning] = useState(false);
+  const [callouts, setCallouts] = useState<SolvedCallout[]>([]);
+  const [stageSize, setStageSize] = useState({ width: 0, height: 0 });
+  const [animSeed, setAnimSeed] = useState(0);
+
+  const stageRef = useRef<HTMLDivElement | null>(null);
+  const rowRef = useRef<HTMLDivElement | null>(null);
+  const wordRefs = useRef<(HTMLButtonElement | null)[]>([]);
+  const measureRefs = useRef<Record<'green' | 'blue' | 'red', HTMLDivElement | null>>({
+    green: null,
+    blue: null,
+    red: null,
+  });
+
+  useEffect(() => {
+    setSentenceIndex(safeInitial);
+    setSelectedWordIdx(null);
+    setShowMeaning(false);
+    setCallouts([]);
+  }, [topic.id, safeInitial]);
+
+  useEffect(() => {
+    if (total > 0) {
+      onProgressChange(topic.id, sentenceIndex);
+    }
+  }, [onProgressChange, sentenceIndex, topic.id, total]);
+
+  const currentSentence = total > 0 ? sentences[sentenceIndex] : null;
+  const bookmarked = currentSentence
+    ? isBookmarked(topic.id, sentenceIndex)
+    : false;
+
+  const activeWord =
+    currentSentence && selectedWordIdx !== null
+      ? currentSentence.words[selectedWordIdx] ?? null
+      : null;
+
+  const goFirst = useCallback(() => {
+    if (sentenceIndex <= 0) return;
+    setSentenceIndex(0);
+    setSelectedWordIdx(null);
+    setShowMeaning(false);
+    setCallouts([]);
+  }, [sentenceIndex]);
+
+  const goPrev = useCallback(() => {
+    if (sentenceIndex <= 0) return;
+    setSentenceIndex((prev) => prev - 1);
+    setSelectedWordIdx(null);
+    setShowMeaning(false);
+    setCallouts([]);
+  }, [sentenceIndex]);
+
+  const goNext = useCallback(() => {
+    if (sentenceIndex >= total - 1) return;
+    setSentenceIndex((prev) => prev + 1);
+    setSelectedWordIdx(null);
+    setShowMeaning(false);
+    setCallouts([]);
+  }, [sentenceIndex, total]);
+
+  const goLast = useCallback(() => {
+    if (sentenceIndex >= total - 1) return;
+    setSentenceIndex(total - 1);
+    setSelectedWordIdx(null);
+    setShowMeaning(false);
+    setCallouts([]);
+  }, [sentenceIndex, total]);
+
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        if (selectedWordIdx !== null) {
+          setSelectedWordIdx(null);
+          setCallouts([]);
+        } else {
+          onBack();
+        }
+      } else if (event.key === 'ArrowRight') {
+        goPrev();
+      } else if (event.key === 'ArrowLeft') {
+        goNext();
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [goNext, goPrev, onBack, selectedWordIdx]);
+
+  /**
+   * تنظیم خودکار اندازه فونت جمله با حاشیه امن بیشتر
+   * تا حتی پس از آشکار شدن حرکات (اعراب)، گوشه‌های کلمه هرگز بریده نشوند.
+   */
+  const fitSentenceToSingleLine = useCallback(() => {
+    const stageEl = stageRef.current;
+    const rowEl = rowRef.current;
+    if (!stageEl || !rowEl) return;
+
+    const maxWidth = Math.max(180, stageEl.clientWidth - 44);
+    const maxFont = stageEl.clientWidth >= 900 ? 60 : stageEl.clientWidth >= 600 ? 48 : 36;
+    const minFont = 15;
+
+    let lo = minFont;
+    let hi = maxFont;
+    let best = minFont;
+
+    while (lo <= hi) {
+      const mid = Math.floor((lo + hi) / 2);
+      rowEl.style.fontSize = `${mid}px`;
+      if (rowEl.scrollWidth <= maxWidth) {
+        best = mid;
+        lo = mid + 1;
+      } else {
+        hi = mid - 1;
+      }
+    }
+
+    rowEl.style.fontSize = `${best}px`;
+  }, []);
+
+  /**
+   * محاسبه واقعی اندازه‌ها در DOM، اجرای سیستم احراز برخورد،
+   * و انتخاب عادلانه‌ترین و پاک‌ترین فضا با ترتیب آبی ← سبز ← قرمز.
+   */
+  const computeArrows = useCallback(() => {
+    if (
+      selectedWordIdx === null ||
+      !currentSentence ||
+      !activeWord ||
+      !stageRef.current ||
+      !rowRef.current ||
+      !wordRefs.current[selectedWordIdx]
+    ) {
+      setCallouts([]);
+      return;
+    }
+
+    const stageRect = stageRef.current.getBoundingClientRect();
+    const wordDomRect = wordRefs.current[selectedWordIdx]!.getBoundingClientRect();
+    const rowDomRect = rowRef.current.getBoundingClientRect();
+
+    const W = stageRect.width;
+    const H = stageRect.height;
+    setStageSize({ width: W, height: H });
+
+    if (W < 100 || H < 100) {
+      setCallouts([]);
+      return;
+    }
+
+    const wordRect: Rect = {
+      left: wordDomRect.left - stageRect.left,
+      top: wordDomRect.top - stageRect.top,
+      right: wordDomRect.right - stageRect.left,
+      bottom: wordDomRect.bottom - stageRect.top,
+    };
+
+    const sentenceRect: Rect = {
+      left: rowDomRect.left - stageRect.left,
+      top: Math.min(rowDomRect.top - stageRect.top, wordRect.top),
+      right: rowDomRect.right - stageRect.left,
+      bottom: Math.max(rowDomRect.bottom - stageRect.top, wordRect.bottom),
+    };
+
+    const specs: Record<CalloutSpec['key'], CalloutSpec> = {
+      blue: {
+        key: 'blue',
+        color: '#1d4ed8',
+        textColor: '#1e40af',
+        subColor: '#1d4ed8',
+        primaryText: activeWord.morphology || '—',
+        delayMs: 0,
+      },
+      green: {
+        key: 'green',
+        color: '#15803d',
+        textColor: '#166534',
+        subColor: '#15803d',
+        primaryText: activeWord.role,
+        secondaryText: activeWord.syntax,
+        delayMs: 110,
+      },
+      red: {
+        key: 'red',
+        color: '#b91c1c',
+        textColor: '#991b1b',
+        subColor: '#b91c1c',
+        primaryText: activeWord.meaning || '—',
+        delayMs: 220,
+      },
+    };
+
+    const measure = (key: CalloutSpec['key'], maxWidth: number, compact: boolean) => {
+      const el = measureRefs.current[key];
+      if (!el) {
+        return {
+          width: Math.min(maxWidth, 180),
+          height: specs[key].secondaryText ? 40 : 24,
+        };
+      }
+      el.style.maxWidth = `${Math.max(80, Math.floor(maxWidth))}px`;
+      const primaryEl = el.querySelector<HTMLSpanElement>('[data-role="primary"]');
+      const subEl = el.querySelector<HTMLSpanElement>('[data-role="sub"]');
+      if (primaryEl) {
+        primaryEl.style.fontSize = compact ? '11px' : W < 640 ? '12.5px' : '14.5px';
+        primaryEl.style.lineHeight = compact ? '1.3' : '1.38';
+      }
+      if (subEl) {
+        subEl.style.fontSize = compact ? '10px' : W < 640 ? '11px' : '12.2px';
+        subEl.style.lineHeight = compact ? '1.25' : '1.35';
+      }
+      const r = el.getBoundingClientRect();
+      return {
+        width: Math.ceil(r.width) + 2,
+        height: Math.ceil(r.height) + 2,
+      };
+    };
+
+    const result = solveCalloutLayout({
+      stageWidth: W,
+      stageHeight: H,
+      wordRect,
+      sentenceRect,
+      specs,
+      measure,
+    });
+
+    setCallouts(result.items);
+  }, [activeWord, currentSentence, selectedWordIdx]);
+
+  const recalcAll = useCallback(() => {
+    fitSentenceToSingleLine();
+    computeArrows();
+  }, [computeArrows, fitSentenceToSingleLine]);
+
+  useLayoutEffect(() => {
+    recalcAll();
+  }, [recalcAll, sentenceIndex, selectedWordIdx, showMeaning, animSeed]);
+
+  useEffect(() => {
+    const stageEl = stageRef.current;
+    if (!stageEl) return;
+
+    const ro = new ResizeObserver(() => {
+      recalcAll();
+    });
+    ro.observe(stageEl);
+    window.addEventListener('resize', recalcAll);
+    window.addEventListener('orientationchange', recalcAll);
+    if (document.fonts && document.fonts.ready) {
+      document.fonts.ready.then(() => {
+        recalcAll();
+      });
+    }
+    return () => {
+      ro.disconnect();
+      window.removeEventListener('resize', recalcAll);
+      window.removeEventListener('orientationchange', recalcAll);
+    };
+  }, [recalcAll]);
+
+  const handleWordClick = (idx: number) => {
+    if (selectedWordIdx === idx) {
+      setSelectedWordIdx(null);
+      setCallouts([]);
+    } else {
+      setSelectedWordIdx(idx);
+      setAnimSeed((s) => s + 1);
+    }
+  };
+
+  return (
+    <div className="flex h-dvh flex-col overflow-hidden bg-white text-[#16388f]">
+      {/* نوار بالای فشرده با متن آبی لاجوردی */}
+      <header className="shrink-0 border-b border-[#dbe4f5] bg-white px-2.5 py-2 sm:px-5">
+        <div className="mx-auto flex max-w-7xl items-center justify-between gap-2">
+          <button
+            type="button"
+            onClick={onBack}
+            aria-label="بازگشت به موضوعات"
+            title="بازگشت به موضوعات"
+            className="inline-flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-md border border-[#dbe4f5] bg-white text-[#4560a3] transition-colors duration-150 hover:bg-[#f2f6fd] hover:text-[#16388f] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#16388f]"
+          >
+            <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+          </button>
+
+          <div className="flex min-w-0 items-center justify-center gap-2 text-center">
+            <span className="font-arabic truncate text-lg font-bold text-[#16388f] sm:text-xl">
+              {topic.titleAr}
+            </span>
+            {total > 0 && (
+              <>
+                <span className="text-[#c1d0ed]" aria-hidden="true">
+                  ·
+                </span>
+                <span className="shrink-0 text-xs font-semibold text-[#4560a3] tabular-nums">
+                  {toPersianDigits(sentenceIndex + 1)} از {toPersianDigits(total)}
+                </span>
+              </>
+            )}
+          </div>
+
+          <button
+            type="button"
+            onClick={() => onToggleBookmark(topic.id, sentenceIndex)}
+            disabled={!currentSentence}
+            aria-pressed={bookmarked}
+            aria-label={bookmarked ? 'حذف از نشانک‌ها' : 'افزودن به نشانک‌ها'}
+            title={bookmarked ? 'حذف از نشانک‌ها' : 'نشانک‌گذاری'}
+            className={`inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-md border transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#16388f] disabled:cursor-not-allowed disabled:opacity-40 ${
+              bookmarked
+                ? 'border-[#d97706]/50 bg-[#fffbeb] text-[#b45309] hover:bg-[#fef3c7]'
+                : 'border-[#dbe4f5] bg-white text-[#4560a3] hover:bg-[#f2f6fd] hover:text-[#16388f]'
+            }`}
+          >
+            <Bookmark
+              className={`h-4 w-4 ${bookmarked ? 'fill-[#d97706]' : ''}`}
+              aria-hidden="true"
+            />
+          </button>
+        </div>
+      </header>
+
+      {currentSentence ? (
+        <>
+          {/* فضای سفید بالا مخصوص فلش‌های تک‌شکسته + جمله با حاشیه امن کامل برای حرکات */}
+          <main
+            ref={stageRef}
+            className="relative flex w-full flex-1 min-h-0 flex-col justify-end overflow-hidden px-4 pb-6 sm:px-7 sm:pb-9"
+          >
+            {/* لایه اندازه‌گیری نامرئی */}
+            {activeWord && (
+              <div
+                aria-hidden="true"
+                className="pointer-events-none invisible fixed -top-[9999px] left-0 z-[-1]"
+              >
+                <div
+                  ref={(el) => {
+                    measureRefs.current.blue = el;
+                  }}
+                  className="inline-flex flex-col gap-0.5 text-right"
+                >
+                  <span data-role="primary" className="font-bold">
+                    {activeWord.morphology || '—'}
+                  </span>
+                </div>
+                <div
+                  ref={(el) => {
+                    measureRefs.current.green = el;
+                  }}
+                  className="inline-flex flex-col gap-0.5 text-right"
+                >
+                  <span data-role="primary" className="font-bold">
+                    {activeWord.role}
+                  </span>
+                  {activeWord.syntax && (
+                    <span data-role="sub">{activeWord.syntax}</span>
+                  )}
+                </div>
+                <div
+                  ref={(el) => {
+                    measureRefs.current.red = el;
+                  }}
+                  className="inline-flex flex-col gap-0.5 text-right"
+                >
+                  <span data-role="primary" className="font-bold">
+                    {activeWord.meaning || '—'}
+                  </span>
+                </div>
+              </div>
+            )}
+
+            {selectedWordIdx !== null && stageSize.width > 0 && callouts.length > 0 && (
+              <>
+                <svg
+                  key={`svg-${sentenceIndex}-${selectedWordIdx}-${animSeed}`}
+                  width={stageSize.width}
+                  height={stageSize.height}
+                  viewBox={`0 0 ${stageSize.width} ${stageSize.height}`}
+                  className="pointer-events-none absolute inset-0 z-10"
+                  aria-hidden="true"
+                >
+                  {callouts.map((c) => (
+                    <g key={c.key}>
+                      <circle
+                        cx={c.originDot[0]}
+                        cy={c.originDot[1]}
+                        r="2.1"
+                        fill={c.color}
+                        className="elbow-tip"
+                        style={{ animationDelay: `${c.delayMs}ms` }}
+                      />
+                      <path
+                        d={c.path}
+                        fill="none"
+                        stroke={c.color}
+                        strokeWidth="1.2"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        strokeDasharray={c.length}
+                        className="elbow-path"
+                        style={
+                          {
+                            '--path-len': c.length,
+                            animationDelay: `${c.delayMs}ms`,
+                          } as React.CSSProperties
+                        }
+                      />
+                      <path
+                        d={c.tipPath}
+                        fill="none"
+                        stroke={c.color}
+                        strokeWidth="1.2"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        className="elbow-tip"
+                        style={{ animationDelay: `${c.delayMs + 320}ms` }}
+                      />
+                    </g>
+                  ))}
+                </svg>
+
+                <div
+                  key={`labels-${sentenceIndex}-${selectedWordIdx}-${animSeed}`}
+                  className="pointer-events-none absolute inset-0 z-20 overflow-hidden"
+                >
+                  {callouts.map((c) => (
+                    <div
+                      key={c.key}
+                      className="callout-enter absolute flex flex-col gap-0.5"
+                      style={{
+                        top: c.rect.top,
+                        left: c.rect.left,
+                        maxWidth: c.maxWidth,
+                        textAlign: c.textAlign,
+                        animationDelay: `${c.delayMs + 280}ms`,
+                      }}
+                    >
+                      <span
+                        className="font-bold"
+                        style={{
+                          color: c.textColor,
+                          fontSize: c.compact
+                            ? '11px'
+                            : stageSize.width < 640
+                              ? '12.5px'
+                              : '14.5px',
+                          lineHeight: c.compact ? 1.3 : 1.38,
+                        }}
+                      >
+                        {c.primaryText}
+                      </span>
+                      {c.secondaryText && (
+                        <span
+                          style={{
+                            color: c.subColor,
+                            fontSize: c.compact
+                              ? '10px'
+                              : stageSize.width < 640
+                                ? '11px'
+                                : '12.2px',
+                            lineHeight: c.compact ? 1.25 : 1.35,
+                          }}
+                        >
+                          {c.secondaryText}
+                        </span>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </>
+            )}
+
+            {/* جمله عربی با فضای آزاد اطراف (بدون برش حرکات و گوشه‌ها) */}
+            <div className="relative z-30 flex w-full justify-center overflow-visible py-3 sm:py-4">
+              <div
+                ref={rowRef}
+                role="group"
+                aria-label="کلمات جمله عربی"
+                className="inline-flex flex-nowrap items-center justify-center whitespace-nowrap px-2"
+                style={{ fontSize: '54px' }}
+              >
+                {currentSentence.words.map((item, idx) => {
+                  const isSelected = selectedWordIdx === idx;
+                  const displayWord = isSelected
+                    ? item.word
+                    : stripDiacritics(item.word);
+
+                  return (
+                    <button
+                      key={`${idx}-${item.word}`}
+                      ref={(el) => {
+                        wordRefs.current[idx] = el;
+                      }}
+                      type="button"
+                      lang="ar"
+                      aria-pressed={isSelected}
+                      onClick={() => handleWordClick(idx)}
+                      className={`font-arabic cursor-pointer whitespace-nowrap rounded-lg px-[0.24em] py-[0.2em] font-bold leading-[2] transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#16388f] ${
+                        isSelected
+                          ? 'bg-[#eef3fc] text-[#16388f] ring-1 ring-[#16388f]/30'
+                          : 'text-[#16388f] hover:bg-[#f2f6fd]'
+                      }`}
+                    >
+                      {displayWord}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </main>
+
+          {/* نوار پایین ثابت: اولین، قبلی، معنا، بعدی، آخرین */}
+          <footer className="shrink-0 border-t border-[#dbe4f5] bg-[#f8faff] px-3 py-2.5 sm:px-6 sm:py-3">
+            <div className="mx-auto flex max-w-5xl flex-col items-center gap-2.5">
+              {showMeaning && (
+                <p className="callout-enter px-2 text-center text-sm font-semibold leading-relaxed text-[#991b1b] sm:text-base md:text-lg">
+                  {currentSentence.translation}
+                </p>
+              )}
+
+              <div className="flex w-full items-center justify-center gap-2 sm:gap-4">
+                <button
+                  type="button"
+                  onClick={goFirst}
+                  disabled={sentenceIndex === 0}
+                  aria-label="اولین جمله"
+                  title="اولین جمله"
+                  className="inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-md border border-[#dbe4f5] bg-white text-[#16388f] transition-colors duration-150 hover:bg-[#eef3fc] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#16388f] disabled:cursor-not-allowed disabled:opacity-35"
+                >
+                  <ChevronsRight className="h-4 w-4" aria-hidden="true" />
+                </button>
+
+                <button
+                  type="button"
+                  onClick={goPrev}
+                  disabled={sentenceIndex === 0}
+                  aria-label="جمله قبلی"
+                  title="قبلی"
+                  className="inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-md border border-[#dbe4f5] bg-white text-[#16388f] transition-colors duration-150 hover:bg-[#eef3fc] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#16388f] disabled:cursor-not-allowed disabled:opacity-35"
+                >
+                  <ChevronRight className="h-4 w-4" aria-hidden="true" />
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setShowMeaning((open) => !open)}
+                  aria-expanded={showMeaning}
+                  className={`mx-1 inline-flex min-h-[38px] cursor-pointer items-center justify-center whitespace-nowrap rounded-lg px-7 py-1.5 text-sm font-semibold transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#991b1b] sm:mx-3 ${
+                    showMeaning
+                      ? 'border border-[#b91c1c]/40 bg-[#fef2f2] text-[#991b1b]'
+                      : 'bg-[#16388f] text-white hover:bg-[#1e48b3]'
+                  }`}
+                >
+                  معنا
+                </button>
+
+                <button
+                  type="button"
+                  onClick={goNext}
+                  disabled={sentenceIndex >= total - 1}
+                  aria-label="جمله بعدی"
+                  title="بعدی"
+                  className="inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-md border border-[#dbe4f5] bg-white text-[#16388f] transition-colors duration-150 hover:bg-[#eef3fc] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#16388f] disabled:cursor-not-allowed disabled:opacity-35"
+                >
+                  <ChevronLeft className="h-4 w-4" aria-hidden="true" />
+                </button>
+
+                <button
+                  type="button"
+                  onClick={goLast}
+                  disabled={sentenceIndex >= total - 1}
+                  aria-label="آخرین جمله"
+                  title="آخرین جمله"
+                  className="inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-md border border-[#dbe4f5] bg-white text-[#16388f] transition-colors duration-150 hover:bg-[#eef3fc] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#16388f] disabled:cursor-not-allowed disabled:opacity-35"
+                >
+                  <ChevronsLeft className="h-4 w-4" aria-hidden="true" />
+                </button>
+              </div>
+            </div>
+          </footer>
+        </>
+      ) : (
+        <main className="flex flex-1 items-center justify-center px-5">
+          <section className="max-w-lg rounded-xl border border-[#dbe4f5] bg-[#f8faff] px-6 py-10 text-center">
+            <h2 className="text-xl font-bold text-[#16388f]">
+              این موضوع فاقد جمله است
+            </h2>
+            <button
+              type="button"
+              onClick={onBack}
+              className="mt-6 inline-flex min-h-[40px] cursor-pointer items-center gap-2 whitespace-nowrap rounded-lg bg-[#16388f] px-5 py-2 text-sm font-semibold text-white transition-colors duration-150 hover:bg-[#1e48b3]"
+            >
+              <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>بازگشت</span>
+            </button>
+          </section>
+        </main>
+      )}
+    </div>
+  );
+}
