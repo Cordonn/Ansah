@@ -25,6 +25,7 @@ interface StudyViewProps {
   topic: TopicItem;
   initialSentenceIndex?: number;
   orientation?: 'portrait' | 'landscape';
+  allowSimultaneous: boolean;
   isBookmarked: (topicId: string, sentenceIndex: number) => boolean;
   onToggleBookmark: (topicId: string, sentenceIndex: number) => void;
   onProgressChange: (topicId: string, sentenceIndex: number) => void;
@@ -52,6 +53,7 @@ export function StudyView({
   topic,
   initialSentenceIndex = 0,
   orientation = 'portrait',
+  allowSimultaneous,
   isBookmarked,
   onToggleBookmark,
   onProgressChange,
@@ -65,6 +67,7 @@ export function StudyView({
   const [sentenceIndex, setSentenceIndex] = useState(safeInitial);
   const [selectedWordIdx, setSelectedWordIdx] = useState<number | null>(null);
   const [showMeaning, setShowMeaning] = useState(false);
+  const [showNote, setShowNote] = useState(false);
   const [callouts, setCallouts] = useState<SolvedCallout[]>([]);
   const [stageSize, setStageSize] = useState({ width: 0, height: 0 });
   const [animSeed, setAnimSeed] = useState(0);
@@ -82,8 +85,16 @@ export function StudyView({
     setSentenceIndex(safeInitial);
     setSelectedWordIdx(null);
     setShowMeaning(false);
+    setShowNote(false);
     setCallouts([]);
   }, [topic.id, safeInitial]);
+
+  useEffect(() => {
+    // اگر همزمانی غیرفعال شد و هر دو باز بودند، فقط معنا بماند
+    if (!allowSimultaneous && showMeaning && showNote) {
+      setShowNote(false);
+    }
+  }, [allowSimultaneous, showMeaning, showNote]);
 
   useEffect(() => {
     if (total > 0) {
@@ -92,6 +103,7 @@ export function StudyView({
   }, [onProgressChange, sentenceIndex, topic.id, total]);
 
   const currentSentence = total > 0 ? sentences[sentenceIndex] : null;
+  const hasNote = Boolean(currentSentence?.note?.trim());
   const bookmarked = currentSentence
     ? isBookmarked(topic.id, sentenceIndex)
     : false;
@@ -106,6 +118,7 @@ export function StudyView({
     setSentenceIndex(0);
     setSelectedWordIdx(null);
     setShowMeaning(false);
+    setShowNote(false);
     setCallouts([]);
   }, [sentenceIndex]);
 
@@ -114,6 +127,7 @@ export function StudyView({
     setSentenceIndex((prev) => prev - 1);
     setSelectedWordIdx(null);
     setShowMeaning(false);
+    setShowNote(false);
     setCallouts([]);
   }, [sentenceIndex]);
 
@@ -122,6 +136,7 @@ export function StudyView({
     setSentenceIndex((prev) => prev + 1);
     setSelectedWordIdx(null);
     setShowMeaning(false);
+    setShowNote(false);
     setCallouts([]);
   }, [sentenceIndex, total]);
 
@@ -130,8 +145,30 @@ export function StudyView({
     setSentenceIndex(total - 1);
     setSelectedWordIdx(null);
     setShowMeaning(false);
+    setShowNote(false);
     setCallouts([]);
   }, [sentenceIndex, total]);
+
+  const handleToggleMeaning = () => {
+    setShowMeaning((open) => {
+      const next = !open;
+      if (next && !allowSimultaneous) {
+        setShowNote(false);
+      }
+      return next;
+    });
+  };
+
+  const handleToggleNote = () => {
+    if (!hasNote) return;
+    setShowNote((open) => {
+      const next = !open;
+      if (next && !allowSimultaneous) {
+        setShowMeaning(false);
+      }
+      return next;
+    });
+  };
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -284,23 +321,23 @@ export function StudyView({
       const subEl = el.querySelector<HTMLSpanElement>('[data-role="sub"]');
       if (primaryEl) {
         primaryEl.style.fontSize = tight
-          ? '9.5px'
+          ? '11.5px'
           : compact
-            ? '11px'
+            ? '13.5px'
             : W < 640
-              ? '12.5px'
-              : '14.5px';
-        primaryEl.style.lineHeight = tight ? '1.15' : compact ? '1.28' : '1.36';
+              ? '15.5px'
+              : '18px';
+        primaryEl.style.lineHeight = tight ? '1.2' : compact ? '1.28' : '1.38';
       }
       if (subEl) {
         subEl.style.fontSize = tight
-          ? '8.8px'
+          ? '10.5px'
           : compact
-            ? '10px'
+            ? '12px'
             : W < 640
-              ? '11px'
-              : '12.2px';
-        subEl.style.lineHeight = tight ? '1.12' : compact ? '1.22' : '1.32';
+              ? '13.5px'
+              : '15.5px';
+        subEl.style.lineHeight = tight ? '1.16' : compact ? '1.24' : '1.32';
       }
       return {
         width: Math.ceil(el.offsetWidth) + 2,
@@ -327,7 +364,7 @@ export function StudyView({
 
   useLayoutEffect(() => {
     recalcAll();
-  }, [recalcAll, sentenceIndex, selectedWordIdx, showMeaning, animSeed, orientation]);
+  }, [recalcAll, sentenceIndex, selectedWordIdx, showMeaning, showNote, allowSimultaneous, animSeed, orientation]);
 
   useEffect(() => {
     const stageEl = stageRef.current;
@@ -409,14 +446,14 @@ export function StudyView({
             aria-pressed={bookmarked}
             aria-label={bookmarked ? 'حذف از نشانک‌ها' : 'افزودن به نشانک‌ها'}
             title={bookmarked ? 'حذف از نشانک‌ها' : 'نشانک‌گذاری'}
-            className={`inline-flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-md border transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#16388f] disabled:cursor-not-allowed disabled:opacity-40 ${
+            className={`inline-flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-lg border transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#16388f] disabled:cursor-not-allowed disabled:opacity-40 ${
               bookmarked
                 ? 'border-[#d97706]/50 bg-[#fffbeb] text-[#b45309] hover:bg-[#fef3c7]'
                 : 'border-[#dbe4f5] bg-white text-[#4560a3] hover:bg-[#f2f6fd] hover:text-[#16388f]'
             }`}
           >
             <Bookmark
-              className={`h-3.5 w-3.5 ${bookmarked ? 'fill-[#d97706]' : ''}`}
+              className={`h-[18px] w-[18px] ${bookmarked ? 'fill-[#d97706]' : ''}`}
               aria-hidden="true"
             />
           </button>
@@ -549,13 +586,13 @@ export function StudyView({
                         style={{
                           color: c.textColor,
                           fontSize: c.tight
-                            ? '9.5px'
+                            ? '11.5px'
                             : c.compact
-                              ? '11px'
+                              ? '13.5px'
                               : stageSize.width < 640
-                                ? '12.5px'
-                                : '14.5px',
-                          lineHeight: c.tight ? 1.15 : c.compact ? 1.28 : 1.36,
+                                ? '15.5px'
+                                : '18px',
+                          lineHeight: c.tight ? 1.2 : c.compact ? 1.28 : 1.38,
                         }}
                       >
                         {c.primaryText}
@@ -565,13 +602,13 @@ export function StudyView({
                           style={{
                             color: c.subColor,
                             fontSize: c.tight
-                              ? '8.8px'
+                              ? '10.5px'
                               : c.compact
-                                ? '10px'
+                                ? '12px'
                                 : stageSize.width < 640
-                                  ? '11px'
-                                  : '12.2px',
-                            lineHeight: c.tight ? 1.12 : c.compact ? 1.22 : 1.32,
+                                  ? '13.5px'
+                                  : '15.5px',
+                            lineHeight: c.tight ? 1.16 : c.compact ? 1.24 : 1.32,
                           }}
                         >
                           {c.secondaryText}
@@ -622,23 +659,41 @@ export function StudyView({
             </div>
           </main>
 
-          {/* نوار پایین ثابت: اولین، قبلی، معنا، بعدی، آخرین */}
+          {/* نوار پایین ثابت: اولین، قبلی، معنا، نکته، بعدی، آخرین */}
           <footer className="shrink-0 border-t border-[#dbe4f5] bg-[#f8faff] px-3 py-1.5 sm:px-5 sm:py-2">
             <div className="mx-auto flex max-w-5xl flex-col items-center gap-1">
-              {showMeaning && (
-                <div className="callout-enter max-h-[26vh] w-full overflow-y-auto space-y-0.5 px-2 text-center">
-                  <p className="text-sm font-semibold leading-snug text-[#991b1b] sm:text-base">
-                    {currentSentence.meaning}
-                  </p>
-                  {currentSentence.note?.trim() && (
-                    <p className="text-[11px] font-normal leading-snug text-[#4f72b8] sm:text-xs">
-                      {currentSentence.note.trim()}
+              {(showMeaning || (showNote && hasNote)) && (
+                <div
+                  className={`callout-enter w-full overflow-y-auto space-y-0.5 px-2 text-center ${
+                    orientation === 'landscape' ? 'max-h-[108px]' : 'max-h-[28vh]'
+                  }`}
+                >
+                  {showMeaning && (
+                    <p
+                      className={
+                        allowSimultaneous
+                          ? 'text-xs font-semibold leading-snug text-[#991b1b] sm:text-sm'
+                          : 'text-base font-bold leading-relaxed text-[#991b1b] sm:text-lg md:text-xl'
+                      }
+                    >
+                      {currentSentence.meaning}
+                    </p>
+                  )}
+                  {showNote && hasNote && (
+                    <p
+                      className={
+                        allowSimultaneous
+                          ? 'text-[11px] font-normal leading-snug text-[#4f72b8] sm:text-xs'
+                          : 'text-[15px] font-semibold leading-relaxed text-[#1e48b3] sm:text-base md:text-lg'
+                      }
+                    >
+                      {currentSentence.note?.trim()}
                     </p>
                   )}
                 </div>
               )}
 
-              <div className="flex w-full items-center justify-center gap-1.5 sm:gap-3">
+              <div className="flex w-full items-center justify-center gap-1.5 sm:gap-2.5">
                 <button
                   type="button"
                   onClick={goFirst}
@@ -661,18 +716,35 @@ export function StudyView({
                   <ChevronRight className="h-4 w-4" aria-hidden="true" />
                 </button>
 
-                <button
-                  type="button"
-                  onClick={() => setShowMeaning((open) => !open)}
-                  aria-expanded={showMeaning}
-                  className={`mx-1 inline-flex min-h-[38px] cursor-pointer items-center justify-center whitespace-nowrap rounded-lg px-7 py-1.5 text-sm font-semibold transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#991b1b] sm:mx-3 ${
-                    showMeaning
-                      ? 'border border-[#b91c1c]/40 bg-[#fef2f2] text-[#991b1b]'
-                      : 'bg-[#16388f] text-white hover:bg-[#1e48b3]'
-                  }`}
-                >
-                  معنا
-                </button>
+                <div className="mx-0.5 flex items-center gap-1.5 sm:mx-2 sm:gap-2">
+                  <button
+                    type="button"
+                    onClick={handleToggleMeaning}
+                    aria-expanded={showMeaning}
+                    className={`inline-flex min-h-[38px] cursor-pointer items-center justify-center whitespace-nowrap rounded-lg px-5 py-1.5 text-sm font-semibold transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#991b1b] sm:px-6 ${
+                      showMeaning
+                        ? 'border border-[#b91c1c]/40 bg-[#fef2f2] text-[#991b1b]'
+                        : 'bg-[#16388f] text-white hover:bg-[#1e48b3]'
+                    }`}
+                  >
+                    معنا
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={handleToggleNote}
+                    disabled={!hasNote}
+                    aria-expanded={showNote && hasNote}
+                    title={hasNote ? 'نمایش نکته' : 'نکته‌ای ثبت نشده'}
+                    className={`inline-flex min-h-[38px] cursor-pointer items-center justify-center whitespace-nowrap rounded-lg px-4 py-1.5 text-sm font-semibold transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1e48b3] disabled:cursor-not-allowed disabled:opacity-35 sm:px-5 ${
+                      showNote && hasNote
+                        ? 'border border-[#1e48b3]/45 bg-[#eef3fc] text-[#1e48b3]'
+                        : 'border border-[#b9c8e8] bg-white text-[#1e48b3] hover:bg-[#eef3fc]'
+                    }`}
+                  >
+                    نکته
+                  </button>
+                </div>
 
                 <button
                   type="button"

@@ -27,8 +27,28 @@ const BOOKMARKS_STORAGE_KEY = 'arabic_learning_bookmarks_v1';
 const PROGRESS_STORAGE_KEY = 'arabic_learning_progress_v1';
 const GITHUB_CONFIG_STORAGE_KEY = 'arabic_learning_github_cfg_v1';
 const ORIENTATION_STORAGE_KEY = 'ansah_orientation_v1';
+const SIMULTANEOUS_STORAGE_KEY = 'ansah_simultaneous_meaning_note_v1';
 
 export type AppOrientation = 'portrait' | 'landscape';
+
+function loadSimultaneousMeaningAndNote(): boolean {
+  try {
+    return window.localStorage.getItem(SIMULTANEOUS_STORAGE_KEY) === 'true';
+  } catch {
+    return false;
+  }
+}
+
+function getViewportSize(): { width: number; height: number } {
+  if (typeof window === 'undefined') {
+    return { width: 390, height: 844 };
+  }
+  const vv = window.visualViewport;
+  return {
+    width: Math.round(vv?.width ?? window.innerWidth),
+    height: Math.round(vv?.height ?? window.innerHeight),
+  };
+}
 
 function loadOrientation(): AppOrientation {
   try {
@@ -237,10 +257,10 @@ export default function App() {
   const [orientation, setOrientation] = useState<AppOrientation>(() =>
     loadOrientation()
   );
-  const [viewport, setViewport] = useState(() => ({
-    width: typeof window !== 'undefined' ? window.innerWidth : 390,
-    height: typeof window !== 'undefined' ? window.innerHeight : 844,
-  }));
+  const [allowSimultaneous, setAllowSimultaneous] = useState<boolean>(() =>
+    loadSimultaneousMeaningAndNote()
+  );
+  const [viewport, setViewport] = useState(() => getViewportSize());
 
   useEffect(() => {
     void restoreSavedCustomFont().then((name) => {
@@ -249,14 +269,28 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    try {
+      window.localStorage.setItem(
+        SIMULTANEOUS_STORAGE_KEY,
+        String(allowSimultaneous)
+      );
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [allowSimultaneous]);
+
+  useEffect(() => {
     const updateViewport = () => {
-      setViewport({ width: window.innerWidth, height: window.innerHeight });
+      setViewport(getViewportSize());
     };
+    const vv = window.visualViewport;
     window.addEventListener('resize', updateViewport);
     window.addEventListener('orientationchange', updateViewport);
+    vv?.addEventListener('resize', updateViewport);
     return () => {
       window.removeEventListener('resize', updateViewport);
       window.removeEventListener('orientationchange', updateViewport);
+      vv?.removeEventListener('resize', updateViewport);
     };
   }, []);
 
@@ -510,6 +544,7 @@ export default function App() {
             topic={activeTopic}
             initialSentenceIndex={initialSentenceIndex}
             orientation={orientation}
+            allowSimultaneous={allowSimultaneous}
             isBookmarked={isBookmarked}
             onToggleBookmark={toggleBookmark}
             onProgressChange={handleProgressChange}
@@ -523,6 +558,8 @@ export default function App() {
             onFontChange={setActiveFontName}
             orientation={orientation}
             onOrientationChange={setOrientation}
+            allowSimultaneous={allowSimultaneous}
+            onAllowSimultaneousChange={setAllowSimultaneous}
             githubConfig={githubConfig}
             githubFiles={githubFiles}
             githubListSource={githubListSource}
