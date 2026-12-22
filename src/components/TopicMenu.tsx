@@ -149,7 +149,12 @@ export function TopicMenu({
     try {
       const pulled = await fetchGitHubTopicFile(cfg, file);
       onAddTopics(pulled);
-      const displayTitle = formatTitleFromFileName(file.name) || file.name;
+      const pulledTopic = pulled[0];
+      const baseTitle =
+        pulledTopic?.title || file.title || formatTitleFromFileName(file.name) || file.name;
+      const displayTitle = pulledTopic?.icon
+        ? `${pulledTopic.icon} ${baseTitle}`
+        : baseTitle;
       setDrawerNotice(
         `«${displayTitle}» دریافت شد و به بالای فهرست اضافه شد.`
       );
@@ -317,9 +322,13 @@ export function TopicMenu({
               <button
                 type="button"
                 onClick={() => onSelectTopic(topic)}
-                className="font-arabic min-w-0 flex-1 cursor-pointer truncate text-right text-base font-bold leading-snug text-[#16388f] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#16388f]"
+                title={topic.icon ? `${topic.icon} ${topic.title}` : topic.title}
+                className="font-arabic flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 text-right text-base font-bold leading-snug text-[#16388f] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#16388f]"
               >
-                {topic.title}
+                {topic.icon && (
+                  <span className="shrink-0 leading-none">{topic.icon}</span>
+                )}
+                <span className="min-w-0 truncate">{topic.title}</span>
               </button>
 
               <button
@@ -494,12 +503,19 @@ export function TopicMenu({
                           className="flex flex-wrap items-center justify-between gap-2 px-3 py-2"
                         >
                           <div className="min-w-0 flex-1 text-right">
-                            <span className="font-arabic text-base font-bold text-[#16388f]">
-                              {formatTitleFromFileName(file.name) || file.name}
-                            </span>
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              {file.icon && (
+                                <span className="shrink-0 text-base leading-none">
+                                  {file.icon}
+                                </span>
+                              )}
+                              <span className="font-arabic text-base font-bold text-[#16388f]">
+                                {file.title || formatTitleFromFileName(file.name) || file.name}
+                              </span>
+                            </div>
                             <span
                               dir="ltr"
-                              className="mr-2 text-[11px] text-[#647bb3]"
+                              className="block text-right text-[11px] text-[#647bb3]"
                             >
                               {file.name}
                             </span>
@@ -617,6 +633,11 @@ export function TopicMenu({
                   {groupedByTopic.map(({ topic, items }) => (
                     <div key={topic.id}>
                       <div className="mb-1.5 flex flex-wrap items-center gap-1.5 text-xs">
+                        {topic.icon && (
+                          <span className="shrink-0 text-base leading-none">
+                            {topic.icon}
+                          </span>
+                        )}
                         <span className="font-arabic text-base font-bold text-[#16388f]">
                           {topic.title}
                         </span>
@@ -685,10 +706,15 @@ export function TopicMenu({
                         }
                         className="min-w-0 flex-1 cursor-pointer text-right focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#16388f]"
                       >
-                        <div className="flex items-center gap-1.5 text-[10.5px] text-[#546ba3] tabular-nums">
+                        <div className="flex flex-wrap items-center gap-1.5 text-[10.5px] text-[#546ba3] tabular-nums">
                           <span className="font-semibold text-[#16388f]">
                             {toPersianDigits(orderIdx + 1)}.
                           </span>
+                          {item.topic.icon && (
+                            <span className="shrink-0 leading-none">
+                              {item.topic.icon}
+                            </span>
+                          )}
                           <span className="font-semibold text-[#16388f]">
                             {item.topic.title}
                           </span>

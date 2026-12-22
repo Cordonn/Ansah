@@ -290,6 +290,41 @@ export function normalizeWordsFromSentence(
     .map((text) => ({ text, arrows: makeEmptyArrows() }));
 }
 
+/**
+ * استخراج عنوان و ایموجی موضوع از داخل JSON:
+ * - اولویت عنوان: data.title سپس data.topicTitle؛ فقط در نبودن آن نام فایل (بدون .json)
+ * - ایموجی: data.icon سپس data.emoji به‌صورت کامل و بدون هیچ برش/حذف ایموجی‌های اضافه
+ */
+export function extractTopicMetaFromJson(
+  raw: unknown,
+  fileName: string
+): { title: string; icon?: string } {
+  const fileTitle = formatTitleFromFileName(fileName) || fileName.trim();
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return { title: fileTitle };
+  }
+
+  const obj = raw as Record<string, unknown>;
+  const rawTitle =
+    typeof obj.title === 'string' && obj.title.trim()
+      ? obj.title.trim()
+      : typeof obj.topicTitle === 'string' && obj.topicTitle.trim()
+        ? obj.topicTitle.trim()
+        : '';
+
+  const rawIcon =
+    typeof obj.icon === 'string' && obj.icon.trim()
+      ? obj.icon.trim()
+      : typeof obj.emoji === 'string' && obj.emoji.trim()
+        ? obj.emoji.trim()
+        : '';
+
+  return {
+    title: rawTitle || fileTitle,
+    ...(rawIcon ? { icon: rawIcon } : {}),
+  };
+}
+
 function normalizeSingleTopic(raw: unknown, fileName: string): TopicItem {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
     throw new Error(`فایل «${fileName}»: ساختار JSON باید یک آبجکت معتبر باشد.`);
@@ -298,7 +333,7 @@ function normalizeSingleTopic(raw: unknown, fileName: string): TopicItem {
   const obj = raw as Record<string, unknown>;
   const rawSentences = obj.sentences;
 
-  // فقط نبودن یا خالی بودن آرایه sentences خطا محسوب می‌شود
+  // نبودن title خطا نیست؛ فقط نبودن/خالی بودن sentences یا خالی بودن arabic/meaning بررسی می‌شود
   if (!Array.isArray(rawSentences) || rawSentences.length === 0) {
     throw new Error(`فایل «${fileName}»: فیلد sentences باید یک آرایه غیرخالی باشد.`);
   }
@@ -344,11 +379,7 @@ function normalizeSingleTopic(raw: unknown, fileName: string): TopicItem {
     };
   });
 
-  const fileTitle = formatTitleFromFileName(fileName);
-  const rawJsonTitle = typeof obj.title === 'string' ? obj.title.trim() : '';
-  const title = fileTitle || rawJsonTitle || fileName.trim();
-  const jsonTitle =
-    rawJsonTitle && rawJsonTitle !== title ? rawJsonTitle : undefined;
+  const { title, icon } = extractTopicMetaFromJson(obj, fileName);
   const level =
     typeof obj.level === 'string' && obj.level.trim()
       ? obj.level.trim()
@@ -358,7 +389,7 @@ function normalizeSingleTopic(raw: unknown, fileName: string): TopicItem {
   return {
     id: `file:${fileName}`,
     title,
-    ...(jsonTitle ? { jsonTitle } : {}),
+    ...(icon ? { icon } : {}),
     ...(level ? { level } : {}),
     sourceFile: fileName,
     sentences,
@@ -366,14 +397,45 @@ function normalizeSingleTopic(raw: unknown, fileName: string): TopicItem {
 }
 
 /**
- * خواندن و اعتبارسنجی JSON پوشه «موضوعات» بر اساس قالب ثابت:
- * - title (رشته)
+ * خواندن و اعتبارسنجی JSON پوشه «موضوعات»:
+ * - title یا topicTitle (اختیاری؛ نبودن آن خطا نیست و از نام فایل به‌عنوان fallback استفاده می‌شود)
+ * - icon یا emoji (اختیاری؛ کل رشته بدون برش حفظ می‌شود)
  * - level (رشته، اختیاری)
  * - sentences (آرایه غیرخالی از { id, arabic, meaning, note? })
  * فقط نبودن/خالی بودن sentences یا خالی بودن arabic/meaning خطا می‌دهد و فیلدهای اضافی نادیده گرفته می‌شوند.
  */
 export function normalizeTopicsFromJson(data: unknown, fileName: string): TopicItem[] {
   return [normalizeSingleTopic(data, fileName)];
+}
+
+/**
+ * دریافت سبک عنوان و ایموجی داخل فایل JSON از مسیر raw برای نمایش در لیست GitHub.
+ * در صورت خطا یا JSON نامعتبر، بدون کرش کردن خروجی خالی برمی‌گرداند.
+ */
+export async function fetchGitHubTopicPreview(
+  config: GitHubConfig,
+  file: GitHubTopicFile
+): Promise<{ title?: string; icon?: string }> {
+  const norm = normalizeGitHubConfig(config);
+  const rawUrl = `${buildRawBaseUrl(norm)}${encodeURIComponent(file.name)}`;
+  const urls = file.downloadUrl ? [rawUrl, encodeURI(file.downloadUrl)] : [rawUrl];
+
+  for (const url of urls) {
+    try {
+      const res = await fetch(url, { cache: 'no-store' });
+      if (!res.ok) continue;
+      const json: unknown = await res.json();
+      const meta = extractTopicMetaFromJson(json, file.name);
+      return {
+        ...(meta.title ? { title: meta.title } : {}),
+        ...(meta.icon ? { icon: meta.icon } : {}),
+      };
+    } catch {
+      // ادامه به URL بعدی یا fallback به نام فایل
+    }
+  }
+
+  return {};
 }
 
 /**

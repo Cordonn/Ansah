@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { StudyView } from './components/StudyView';
 import { TopicMenu } from './components/TopicMenu';
 import {
@@ -17,6 +17,7 @@ import { restoreSavedCustomFont } from './utils/customFont';
 import {
   DEFAULT_GITHUB_CONFIG,
   fetchGitHubTopicList,
+  fetchGitHubTopicPreview,
   normalizeGitHubConfig,
   normalizeWordsFromSentence,
 } from './utils/githubTopics';
@@ -115,23 +116,26 @@ function loadTopics(): TopicItem[] {
         const rawTitle =
           typeof item.title === 'string' && item.title.trim()
             ? item.title.trim()
-            : typeof item.titleAr === 'string' && item.titleAr.trim()
-              ? item.titleAr.trim()
-              : '';
+            : typeof item.topicTitle === 'string' && item.topicTitle.trim()
+              ? item.topicTitle.trim()
+              : typeof item.titleAr === 'string' && item.titleAr.trim()
+                ? item.titleAr.trim()
+                : '';
         const existingJsonTitle =
           typeof item.jsonTitle === 'string' && item.jsonTitle.trim()
             ? item.jsonTitle.trim()
-            : undefined;
+            : '';
         const fileTitle = sourceFile ? formatTitleFromFileName(sourceFile) : '';
-        const title = fileTitle || rawTitle || existingJsonTitle || '';
+        // اولویت با عنوان درون فایل JSON (حتی برای رکوردهای کش‌شده قدیمی دارای jsonTitle)
+        const title = existingJsonTitle || rawTitle || fileTitle || '';
         if (!title || sentences.length === 0) return null;
 
-        const candidateJsonTitle =
-          existingJsonTitle || (rawTitle && rawTitle !== title ? rawTitle : undefined);
-        const jsonTitle =
-          candidateJsonTitle && candidateJsonTitle !== title
-            ? candidateJsonTitle
-            : undefined;
+        const icon =
+          typeof item.icon === 'string' && item.icon.trim()
+            ? item.icon.trim()
+            : typeof item.emoji === 'string' && item.emoji.trim()
+              ? item.emoji.trim()
+              : undefined;
 
         const level =
           typeof item.level === 'string' && item.level.trim()
@@ -141,7 +145,7 @@ function loadTopics(): TopicItem[] {
         return {
           id: String(item.id ?? `file:${sourceFile || title}`),
           title,
-          ...(jsonTitle ? { jsonTitle } : {}),
+          ...(icon ? { icon } : {}),
           ...(level ? { level } : {}),
           ...(sourceFile ? { sourceFile } : {}),
           sentences,
@@ -228,6 +232,7 @@ export default function App() {
   >(null);
   const [loadingGithubList, setLoadingGithubList] = useState(false);
   const [githubListError, setGithubListError] = useState('');
+  const githubRequestIdRef = useRef(0);
   const [activeFontName, setActiveFontName] = useState<string | null>(null);
   const [orientation, setOrientation] = useState<AppOrientation>(() =>
     loadOrientation()
@@ -307,6 +312,7 @@ export default function App() {
 
   const refreshGitHubFiles = useCallback(
     async (overrideCfg?: GitHubConfig) => {
+      const requestId = ++githubRequestIdRef.current;
       const cfg = normalizeGitHubConfig(overrideCfg ?? githubConfig);
       setGithubConfig(cfg);
       setLoadingGithubList(true);
@@ -314,10 +320,40 @@ export default function App() {
 
       try {
         const res = await fetchGitHubTopicList(cfg);
+        if (requestId !== githubRequestIdRef.current) {
+          return { files: res.files, source: res.source, error: '' };
+        }
         setGithubFiles(res.files);
         setGithubListSource(res.source);
+
+        // خواندن سبک عنوان و ایموجی کامل از داخل هر فایل JSON (بدون مصرف سقف GitHub API)
+        if (res.files.length > 0) {
+          void Promise.allSettled(
+            res.files.map((file) => fetchGitHubTopicPreview(cfg, file))
+          ).then((results) => {
+            if (requestId !== githubRequestIdRef.current) return;
+            setGithubFiles((current) =>
+              current.map((file) => {
+                const idx = res.files.findIndex((f) => f.name === file.name);
+                if (idx === -1) return file;
+                const settled = results[idx];
+                if (settled.status !== 'fulfilled') return file;
+                const meta = settled.value;
+                return {
+                  ...file,
+                  ...(meta.title ? { title: meta.title } : {}),
+                  ...(meta.icon ? { icon: meta.icon } : {}),
+                };
+              })
+            );
+          });
+        }
+
         return { files: res.files, source: res.source, error: '' };
       } catch (err) {
+        if (requestId !== githubRequestIdRef.current) {
+          return { files: [] as GitHubTopicFile[], source: null, error: '' };
+        }
         const message =
           err instanceof Error
             ? err.message
@@ -327,7 +363,9 @@ export default function App() {
         setGithubListError(message);
         return { files: [] as GitHubTopicFile[], source: null, error: message };
       } finally {
-        setLoadingGithubList(false);
+        if (requestId === githubRequestIdRef.current) {
+          setLoadingGithubList(false);
+        }
       }
     },
     [githubConfig]

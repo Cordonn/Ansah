@@ -64,10 +64,10 @@ export interface SentenceItem {
 export interface TopicItem {
   /** شناسه داخلی موضوع (بر پایه نام فایل) */
   id: string;
-  /** عنوان اصلی موضوع (مشتق‌شده از نام فایل در صورت وجود) */
+  /** عنوان اصلی موضوع (از data.title یا data.topicTitle؛ فقط در نبودن آن از نام فایل) */
   title: string;
-  /** عنوان درون فایل JSON (فقط به‌عنوان نمایش ثانویه در صورت تفاوت با نام فایل) */
-  jsonTitle?: string;
+  /** رشته کامل ایموجی موضوع (از data.icon یا data.emoji، بدون برش/حذف) */
+  icon?: string;
   /** سطح موضوع (اختیاری) */
   level?: string;
   /** نام فایل منبع در GitHub (در صورت دریافت از مخزن) */
@@ -94,6 +94,10 @@ export interface GitHubTopicFile {
   name: string;
   path: string;
   downloadUrl?: string;
+  /** عنوان خوانده‌شده از داخل JSON (اختیاری) */
+  title?: string;
+  /** رشته کامل ایموجی خوانده‌شده از داخل JSON (اختیاری، بدون برش/حذف) */
+  icon?: string;
 }
 
 /**

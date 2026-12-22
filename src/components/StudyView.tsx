@@ -162,8 +162,16 @@ export function StudyView({
     const rowEl = rowRef.current;
     if (!stageEl || !rowEl) return;
 
-    const maxWidth = Math.max(180, stageEl.clientWidth - 44);
-    const maxFont = stageEl.clientWidth >= 900 ? 60 : stageEl.clientWidth >= 600 ? 48 : 36;
+    const maxWidth = Math.max(180, stageEl.clientWidth - 32);
+    const heightCap =
+      stageEl.clientHeight < 155
+        ? 26
+        : stageEl.clientHeight < 210
+          ? 34
+          : 60;
+    const baseMaxFont =
+      stageEl.clientWidth >= 900 ? 60 : stageEl.clientWidth >= 600 ? 48 : 36;
+    const maxFont = Math.min(baseMaxFont, heightCap);
     const minFont = 15;
 
     let lo = minFont;
@@ -209,7 +217,7 @@ export function StudyView({
     const H = stageEl.clientHeight;
     setStageSize({ width: W, height: H });
 
-    if (W < 100 || H < 100) {
+    if (W < 100 || H < 50) {
       setCallouts([]);
       return;
     }
@@ -258,24 +266,41 @@ export function StudyView({
       },
     };
 
-    const measure = (key: CalloutSpec['key'], maxWidth: number, compact: boolean) => {
+    const measure = (
+      key: CalloutSpec['key'],
+      maxWidth: number,
+      compact: boolean,
+      tight = false
+    ) => {
       const el = measureRefs.current[key];
       if (!el) {
         return {
           width: Math.min(maxWidth, 180),
-          height: specs[key].secondaryText ? 40 : 24,
+          height: specs[key].secondaryText ? (tight ? 28 : 40) : 22,
         };
       }
-      el.style.maxWidth = `${Math.max(80, Math.floor(maxWidth))}px`;
+      el.style.maxWidth = `${Math.max(52, Math.floor(maxWidth))}px`;
       const primaryEl = el.querySelector<HTMLSpanElement>('[data-role="primary"]');
       const subEl = el.querySelector<HTMLSpanElement>('[data-role="sub"]');
       if (primaryEl) {
-        primaryEl.style.fontSize = compact ? '11px' : W < 640 ? '12.5px' : '14.5px';
-        primaryEl.style.lineHeight = compact ? '1.3' : '1.38';
+        primaryEl.style.fontSize = tight
+          ? '9.5px'
+          : compact
+            ? '11px'
+            : W < 640
+              ? '12.5px'
+              : '14.5px';
+        primaryEl.style.lineHeight = tight ? '1.15' : compact ? '1.28' : '1.36';
       }
       if (subEl) {
-        subEl.style.fontSize = compact ? '10px' : W < 640 ? '11px' : '12.2px';
-        subEl.style.lineHeight = compact ? '1.25' : '1.35';
+        subEl.style.fontSize = tight
+          ? '8.8px'
+          : compact
+            ? '10px'
+            : W < 640
+              ? '11px'
+              : '12.2px';
+        subEl.style.lineHeight = tight ? '1.12' : compact ? '1.22' : '1.32';
       }
       return {
         width: Math.ceil(el.offsetWidth) + 2,
@@ -351,7 +376,12 @@ export function StudyView({
             <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
           </button>
 
-          <div className="flex min-w-0 items-center justify-center gap-2 text-center">
+          <div className="flex min-w-0 items-center justify-center gap-1.5 text-center sm:gap-2">
+            {topic.icon && (
+              <span className="shrink-0 text-base leading-none sm:text-lg">
+                {topic.icon}
+              </span>
+            )}
             <span className="font-arabic truncate text-lg font-bold text-[#16388f] sm:text-xl">
               {topic.title}
             </span>
@@ -395,10 +425,10 @@ export function StudyView({
 
       {currentSentence ? (
         <>
-          {/* فضای سفید بالا مخصوص فلش‌های تک‌شکسته + جمله با حاشیه امن کامل برای حرکات */}
+          {/* فضای سفید بالا مخصوص فلش‌های تک‌شکسته + جمله درست روی نوار جلو/عقب */}
           <main
             ref={stageRef}
-            className="relative flex w-full flex-1 min-h-0 flex-col justify-end overflow-hidden px-4 pb-6 sm:px-7 sm:pb-9"
+            className="relative flex w-full flex-1 min-h-0 flex-col justify-end overflow-hidden px-3 pt-1 pb-0 sm:px-6 sm:pt-1.5 sm:pb-0"
           >
             {/* لایه اندازه‌گیری نامرئی */}
             {activeWord && (
@@ -518,12 +548,14 @@ export function StudyView({
                         className="font-bold"
                         style={{
                           color: c.textColor,
-                          fontSize: c.compact
-                            ? '11px'
-                            : stageSize.width < 640
-                              ? '12.5px'
-                              : '14.5px',
-                          lineHeight: c.compact ? 1.3 : 1.38,
+                          fontSize: c.tight
+                            ? '9.5px'
+                            : c.compact
+                              ? '11px'
+                              : stageSize.width < 640
+                                ? '12.5px'
+                                : '14.5px',
+                          lineHeight: c.tight ? 1.15 : c.compact ? 1.28 : 1.36,
                         }}
                       >
                         {c.primaryText}
@@ -532,12 +564,14 @@ export function StudyView({
                         <span
                           style={{
                             color: c.subColor,
-                            fontSize: c.compact
-                              ? '10px'
-                              : stageSize.width < 640
-                                ? '11px'
-                                : '12.2px',
-                            lineHeight: c.compact ? 1.25 : 1.35,
+                            fontSize: c.tight
+                              ? '8.8px'
+                              : c.compact
+                                ? '10px'
+                                : stageSize.width < 640
+                                  ? '11px'
+                                  : '12.2px',
+                            lineHeight: c.tight ? 1.12 : c.compact ? 1.22 : 1.32,
                           }}
                         >
                           {c.secondaryText}
@@ -549,8 +583,8 @@ export function StudyView({
               </>
             )}
 
-            {/* جمله عربی فشرده و روزنامه‌ای با حاشیه امن عمودی برای حرکات */}
-            <div className="relative z-30 flex w-full justify-center overflow-visible py-2 sm:py-3">
+            {/* جمله عربی فشرده درست بالای نوار جلو و عقب با حاشیه امن برای حرکات */}
+            <div className="relative z-30 flex w-full justify-center overflow-visible pt-1 pb-0.5 sm:pt-1.5 sm:pb-1">
               <div
                 ref={rowRef}
                 role="group"
@@ -574,7 +608,7 @@ export function StudyView({
                       lang="ar"
                       aria-pressed={isSelected}
                       onClick={() => handleWordClick(idx)}
-                      className={`font-arabic cursor-pointer whitespace-nowrap rounded-md px-[0.11em] py-[0.12em] font-semibold leading-[1.85] transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#16388f] ${
+                      className={`font-arabic cursor-pointer whitespace-nowrap rounded-md px-[0.11em] py-[0.06em] font-semibold leading-[1.68] transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#16388f] ${
                         isSelected
                           ? 'bg-[#eef3fc] text-[#16388f] ring-1 ring-[#16388f]/30'
                           : 'text-[#16388f] hover:bg-[#f2f6fd]'
@@ -589,10 +623,10 @@ export function StudyView({
           </main>
 
           {/* نوار پایین ثابت: اولین، قبلی، معنا، بعدی، آخرین */}
-          <footer className="shrink-0 border-t border-[#dbe4f5] bg-[#f8faff] px-3 py-2 sm:px-5 sm:py-2.5">
-            <div className="mx-auto flex max-w-5xl flex-col items-center gap-1.5">
+          <footer className="shrink-0 border-t border-[#dbe4f5] bg-[#f8faff] px-3 py-1.5 sm:px-5 sm:py-2">
+            <div className="mx-auto flex max-w-5xl flex-col items-center gap-1">
               {showMeaning && (
-                <div className="callout-enter space-y-0.5 px-2 text-center">
+                <div className="callout-enter max-h-[26vh] w-full overflow-y-auto space-y-0.5 px-2 text-center">
                   <p className="text-sm font-semibold leading-snug text-[#991b1b] sm:text-base">
                     {currentSentence.meaning}
                   </p>
