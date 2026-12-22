@@ -24,15 +24,34 @@ import {
 interface StudyViewProps {
   topic: TopicItem;
   initialSentenceIndex?: number;
+  orientation?: 'portrait' | 'landscape';
   isBookmarked: (topicId: string, sentenceIndex: number) => boolean;
   onToggleBookmark: (topicId: string, sentenceIndex: number) => void;
   onProgressChange: (topicId: string, sentenceIndex: number) => void;
   onBack: () => void;
 }
 
+function getLocalRect(el: HTMLElement, ancestor: HTMLElement): Rect {
+  let left = 0;
+  let top = 0;
+  let node: HTMLElement | null = el;
+  while (node && node !== ancestor) {
+    left += node.offsetLeft;
+    top += node.offsetTop;
+    node = node.offsetParent as HTMLElement | null;
+  }
+  return {
+    left,
+    top,
+    right: left + el.offsetWidth,
+    bottom: top + el.offsetHeight,
+  };
+}
+
 export function StudyView({
   topic,
   initialSentenceIndex = 0,
+  orientation = 'portrait',
   isBookmarked,
   onToggleBookmark,
   onProgressChange,
@@ -182,12 +201,12 @@ export function StudyView({
       return;
     }
 
-    const stageRect = stageRef.current.getBoundingClientRect();
-    const wordDomRect = wordRefs.current[selectedWordIdx]!.getBoundingClientRect();
-    const rowDomRect = rowRef.current.getBoundingClientRect();
+    const stageEl = stageRef.current;
+    const wordEl = wordRefs.current[selectedWordIdx]!;
+    const rowEl = rowRef.current;
 
-    const W = stageRect.width;
-    const H = stageRect.height;
+    const W = stageEl.clientWidth;
+    const H = stageEl.clientHeight;
     setStageSize({ width: W, height: H });
 
     if (W < 100 || H < 100) {
@@ -195,18 +214,14 @@ export function StudyView({
       return;
     }
 
-    const wordRect: Rect = {
-      left: wordDomRect.left - stageRect.left,
-      top: wordDomRect.top - stageRect.top,
-      right: wordDomRect.right - stageRect.left,
-      bottom: wordDomRect.bottom - stageRect.top,
-    };
+    const wordRect = getLocalRect(wordEl, stageEl);
+    const rawRowRect = getLocalRect(rowEl, stageEl);
 
     const sentenceRect: Rect = {
-      left: rowDomRect.left - stageRect.left,
-      top: Math.min(rowDomRect.top - stageRect.top, wordRect.top),
-      right: rowDomRect.right - stageRect.left,
-      bottom: Math.max(rowDomRect.bottom - stageRect.top, wordRect.bottom),
+      left: rawRowRect.left,
+      top: Math.min(rawRowRect.top, wordRect.top),
+      right: rawRowRect.right,
+      bottom: Math.max(rawRowRect.bottom, wordRect.bottom),
     };
 
     const arrowB = activeWord.arrows?.b;
@@ -262,10 +277,9 @@ export function StudyView({
         subEl.style.fontSize = compact ? '10px' : W < 640 ? '11px' : '12.2px';
         subEl.style.lineHeight = compact ? '1.25' : '1.35';
       }
-      const r = el.getBoundingClientRect();
       return {
-        width: Math.ceil(r.width) + 2,
-        height: Math.ceil(r.height) + 2,
+        width: Math.ceil(el.offsetWidth) + 2,
+        height: Math.ceil(el.offsetHeight) + 2,
       };
     };
 
@@ -288,7 +302,7 @@ export function StudyView({
 
   useLayoutEffect(() => {
     recalcAll();
-  }, [recalcAll, sentenceIndex, selectedWordIdx, showMeaning, animSeed]);
+  }, [recalcAll, sentenceIndex, selectedWordIdx, showMeaning, animSeed, orientation]);
 
   useEffect(() => {
     const stageEl = stageRef.current;
@@ -323,7 +337,7 @@ export function StudyView({
   };
 
   return (
-    <div className="flex h-dvh flex-col overflow-hidden bg-white text-[#16388f]">
+    <div className="flex h-full flex-col overflow-hidden bg-white text-[#16388f]">
       {/* نوار بالای فشرده با متن آبی لاجوردی */}
       <header className="shrink-0 border-b border-[#dbe4f5] bg-white px-2.5 py-2 sm:px-5">
         <div className="mx-auto flex max-w-7xl items-center justify-between gap-2">
@@ -390,7 +404,7 @@ export function StudyView({
             {activeWord && (
               <div
                 aria-hidden="true"
-                className="pointer-events-none invisible fixed -top-[9999px] left-0 z-[-1]"
+                className="pointer-events-none invisible absolute -top-[9999px] left-0 z-[-1]"
               >
                 <div
                   ref={(el) => {

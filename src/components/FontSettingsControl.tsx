@@ -91,7 +91,7 @@ export function FontSettingsControl({
         <div
           role="dialog"
           aria-label="تنظیم فونت کل برنامه"
-          className="fixed inset-x-3 top-14 z-50 mx-auto max-w-[268px] rounded-xl border border-[#cddaf2] bg-white p-3 text-right text-[#16388f] shadow-xl shadow-[#08153d]/30 sm:absolute sm:inset-x-auto sm:top-full sm:left-0 sm:mt-1.5 sm:w-64 sm:max-w-none"
+          className="absolute top-full left-0 z-50 mt-1.5 w-60 max-w-[82vw] rounded-xl border border-[#cddaf2] bg-white p-3 text-right text-[#16388f] shadow-xl shadow-[#08153d]/30"
         >
           <div className="mb-2 flex items-center justify-between gap-2 border-b border-[#e6edf9] pb-1.5">
             <span className="text-xs font-bold text-[#16388f]">فونت کل برنامه</span>

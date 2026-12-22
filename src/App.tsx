@@ -25,6 +25,49 @@ const TOPICS_STORAGE_KEY = 'arabic_learning_topics_v1';
 const BOOKMARKS_STORAGE_KEY = 'arabic_learning_bookmarks_v1';
 const PROGRESS_STORAGE_KEY = 'arabic_learning_progress_v1';
 const GITHUB_CONFIG_STORAGE_KEY = 'arabic_learning_github_cfg_v1';
+const ORIENTATION_STORAGE_KEY = 'ansah_orientation_v1';
+
+export type AppOrientation = 'portrait' | 'landscape';
+
+function loadOrientation(): AppOrientation {
+  try {
+    const saved = window.localStorage.getItem(ORIENTATION_STORAGE_KEY);
+    return saved === 'landscape' ? 'landscape' : 'portrait';
+  } catch {
+    return 'portrait';
+  }
+}
+
+function tryLockNativeOrientation(mode: AppOrientation): void {
+  try {
+    const win = window as unknown as {
+      Capacitor?: {
+        Plugins?: {
+          ScreenOrientation?: {
+            lock?: (opts: { orientation: string }) => Promise<unknown>;
+          };
+        };
+      };
+    };
+    const capLock = win.Capacitor?.Plugins?.ScreenOrientation?.lock;
+    if (typeof capLock === 'function') {
+      void capLock({ orientation: mode }).catch(() => {});
+    }
+  } catch {
+    // Ignore when Capacitor plugin is unavailable
+  }
+
+  try {
+    const so = screen.orientation as ScreenOrientation & {
+      lock?: (orientation: string) => Promise<void>;
+    };
+    if (so && typeof so.lock === 'function') {
+      void so.lock(mode).catch(() => {});
+    }
+  } catch {
+    // Ignore when browser forbids programmatic orientation lock
+  }
+}
 
 function loadTopics(): TopicItem[] {
   try {
@@ -186,12 +229,40 @@ export default function App() {
   const [loadingGithubList, setLoadingGithubList] = useState(false);
   const [githubListError, setGithubListError] = useState('');
   const [activeFontName, setActiveFontName] = useState<string | null>(null);
+  const [orientation, setOrientation] = useState<AppOrientation>(() =>
+    loadOrientation()
+  );
+  const [viewport, setViewport] = useState(() => ({
+    width: typeof window !== 'undefined' ? window.innerWidth : 390,
+    height: typeof window !== 'undefined' ? window.innerHeight : 844,
+  }));
 
   useEffect(() => {
     void restoreSavedCustomFont().then((name) => {
       if (name) setActiveFontName(name);
     });
   }, []);
+
+  useEffect(() => {
+    const updateViewport = () => {
+      setViewport({ width: window.innerWidth, height: window.innerHeight });
+    };
+    window.addEventListener('resize', updateViewport);
+    window.addEventListener('orientationchange', updateViewport);
+    return () => {
+      window.removeEventListener('resize', updateViewport);
+      window.removeEventListener('orientationchange', updateViewport);
+    };
+  }, []);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(ORIENTATION_STORAGE_KEY, orientation);
+    } catch {
+      // Ignore storage quota errors
+    }
+    tryLockNativeOrientation(orientation);
+  }, [orientation]);
 
   useEffect(() => {
     try {
@@ -354,36 +425,80 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: 'auto' });
   };
 
-  if (activeTopic) {
-    return (
-      <StudyView
-        topic={activeTopic}
-        initialSentenceIndex={initialSentenceIndex}
-        isBookmarked={isBookmarked}
-        onToggleBookmark={toggleBookmark}
-        onProgressChange={handleProgressChange}
-        onBack={handleBack}
-      />
-    );
-  }
+  const isViewportLandscape = viewport.width > viewport.height;
+  const shouldRotateLandscape = orientation === 'landscape' && !isViewportLandscape;
+  const shouldFramePortrait = orientation === 'portrait' && isViewportLandscape;
+
+  const shellStyle: React.CSSProperties = shouldRotateLandscape
+    ? {
+        position: 'fixed',
+        top: '50%',
+        left: '50%',
+        width: `${viewport.height}px`,
+        height: `${viewport.width}px`,
+        transform: 'translate(-50%, -50%) rotate(90deg)',
+        transformOrigin: 'center center',
+        overflow: 'hidden',
+      }
+    : shouldFramePortrait
+      ? {
+          position: 'relative',
+          width: '100%',
+          maxWidth: '430px',
+          height: '100dvh',
+          margin: '0 auto',
+          overflow: 'hidden',
+        }
+      : {
+          position: 'relative',
+          width: '100%',
+          height: '100dvh',
+          overflow: 'hidden',
+        };
 
   return (
-    <TopicMenu
-      topics={topics}
-      bookmarks={bookmarks}
-      activeFontName={activeFontName}
-      onFontChange={setActiveFontName}
-      githubConfig={githubConfig}
-      githubFiles={githubFiles}
-      githubListSource={githubListSource}
-      loadingGithubList={loadingGithubList}
-      githubListError={githubListError}
-      onRefreshGitHubFiles={refreshGitHubFiles}
-      onUpdateGitHubConfig={setGithubConfig}
-      onAddTopics={handleAddTopics}
-      onDeleteTopic={handleDeleteTopic}
-      onSelectTopic={handleSelectTopic}
-      onRemoveBookmark={removeBookmark}
-    />
+    <div
+      data-orientation={orientation}
+      className="relative h-dvh w-full overflow-hidden bg-[#0b1a46]"
+    >
+      <div
+        style={shellStyle}
+        className={
+          shouldFramePortrait ? 'shadow-2xl shadow-black/50' : undefined
+        }
+      >
+        {activeTopic ? (
+          <StudyView
+            topic={activeTopic}
+            initialSentenceIndex={initialSentenceIndex}
+            orientation={orientation}
+            isBookmarked={isBookmarked}
+            onToggleBookmark={toggleBookmark}
+            onProgressChange={handleProgressChange}
+            onBack={handleBack}
+          />
+        ) : (
+          <TopicMenu
+            topics={topics}
+            bookmarks={bookmarks}
+            activeFontName={activeFontName}
+            onFontChange={setActiveFontName}
+            orientation={orientation}
+            onOrientationChange={setOrientation}
+            githubConfig={githubConfig}
+            githubFiles={githubFiles}
+            githubListSource={githubListSource}
+            loadingGithubList={loadingGithubList}
+            githubListError={githubListError}
+            onRefreshGitHubFiles={refreshGitHubFiles}
+            onUpdateGitHubConfig={setGithubConfig}
+            onAddTopics={handleAddTopics}
+            onDeleteTopic={handleDeleteTopic}
+            onSelectTopic={handleSelectTopic}
+            onRemoveBookmark={removeBookmark}
+          />
+        )}
+      </div>
+    </div>
   );
 }

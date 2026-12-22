@@ -6,6 +6,7 @@ import {
   Loader2,
   Plus,
   RefreshCw,
+  Smartphone,
   Trash2,
   X,
 } from 'lucide-react';
@@ -32,6 +33,8 @@ interface TopicMenuProps {
   bookmarks: BookmarkRef[];
   activeFontName: string | null;
   onFontChange: (name: string | null) => void;
+  orientation: 'portrait' | 'landscape';
+  onOrientationChange: (mode: 'portrait' | 'landscape') => void;
   githubConfig: GitHubConfig;
   githubFiles: GitHubTopicFile[];
   githubListSource: 'api' | 'version.json' | null;
@@ -56,6 +59,8 @@ export function TopicMenu({
   bookmarks,
   activeFontName,
   onFontChange,
+  orientation,
+  onOrientationChange,
   githubConfig,
   githubFiles,
   githubListSource,
@@ -181,7 +186,7 @@ export function TopicMenu({
 
   return (
     <div
-      className="relative flex h-dvh w-full flex-col overflow-hidden"
+      className="relative flex h-full w-full flex-col overflow-hidden"
       style={{
         background: 'linear-gradient(160deg, #10245c 0%, #17347f 55%, #1e439c 100%)',
       }}
@@ -212,6 +217,42 @@ export function TopicMenu({
               />
               <span>نشانک‌ها ({toPersianDigits(resolvedBookmarks.length)})</span>
             </button>
+
+            {/* تغییر جهت کل برنامه بین عمودی و افقی */}
+            <div
+              role="group"
+              aria-label="تنظیم جهت برنامه"
+              className="inline-flex h-8 shrink-0 items-center gap-0.5 rounded-lg border border-[#d8b44c]/40 bg-white/10 p-0.5"
+            >
+              <button
+                type="button"
+                onClick={() => onOrientationChange('portrait')}
+                aria-pressed={orientation === 'portrait'}
+                aria-label="حالت عمودی"
+                title="حالت عمودی"
+                className={`inline-flex h-full w-7 cursor-pointer items-center justify-center rounded-md transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#f5e3a4] ${
+                  orientation === 'portrait'
+                    ? 'bg-[#d8b44c] text-[#10245c] shadow-xs'
+                    : 'text-white/75 hover:bg-white/15 hover:text-white'
+                }`}
+              >
+                <Smartphone className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                onClick={() => onOrientationChange('landscape')}
+                aria-pressed={orientation === 'landscape'}
+                aria-label="حالت افقی"
+                title="حالت افقی"
+                className={`inline-flex h-full w-7 cursor-pointer items-center justify-center rounded-md transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#f5e3a4] ${
+                  orientation === 'landscape'
+                    ? 'bg-[#d8b44c] text-[#10245c] shadow-xs'
+                    : 'text-white/75 hover:bg-white/15 hover:text-white'
+                }`}
+              >
+                <Smartphone className="h-3.5 w-3.5 rotate-90" aria-hidden="true" />
+              </button>
+            </div>
 
             <FontSettingsControl
               activeFontName={activeFontName}
@@ -314,7 +355,7 @@ export function TopicMenu({
       {/* پنجره دریافت فایل‌های JSON از GitHub (مودال بدون ایجاد اسکرول در صفحه) */}
       {showDrawer && (
         <div
-          className="fixed inset-0 z-40 flex items-center justify-center bg-[#08153d]/60 p-3 backdrop-blur-[2px]"
+          className="absolute inset-0 z-40 flex items-center justify-center bg-[#08153d]/60 p-3 backdrop-blur-[2px]"
           onClick={() => setShowDrawer(false)}
         >
           <section
@@ -322,7 +363,7 @@ export function TopicMenu({
             aria-modal="true"
             aria-label="دریافت موضوع از GitHub"
             onClick={(e) => e.stopPropagation()}
-            className="flex max-h-[84dvh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl bg-white text-[#16388f] shadow-2xl shadow-[#08153d]/45"
+            className="flex max-h-[84%] w-full max-w-2xl flex-col overflow-hidden rounded-2xl bg-white text-[#16388f] shadow-2xl shadow-[#08153d]/45"
           >
             <div className="flex shrink-0 items-center justify-between gap-2 border-b border-[#dbe4f5] px-4 py-3">
               <h2 className="text-sm font-bold text-[#16388f] sm:text-base">
@@ -500,7 +541,7 @@ export function TopicMenu({
       {/* پنجره نشانک‌ها (مودال بدون ایجاد اسکرول در صفحه) */}
       {showBookmarks && (
         <div
-          className="fixed inset-0 z-40 flex items-center justify-center bg-[#08153d]/60 p-3 backdrop-blur-[2px]"
+          className="absolute inset-0 z-40 flex items-center justify-center bg-[#08153d]/60 p-3 backdrop-blur-[2px]"
           onClick={() => setShowBookmarks(false)}
         >
           <section
@@ -508,7 +549,7 @@ export function TopicMenu({
             aria-modal="true"
             aria-label="فهرست نشانک‌های ذخیره‌شده"
             onClick={(e) => e.stopPropagation()}
-            className="flex max-h-[84dvh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl bg-white text-[#16388f] shadow-2xl shadow-[#08153d]/45"
+            className="flex max-h-[84%] w-full max-w-2xl flex-col overflow-hidden rounded-2xl bg-white text-[#16388f] shadow-2xl shadow-[#08153d]/45"
           >
             <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[#dbe4f5] px-4 py-3">
               <div className="flex flex-wrap items-center gap-2.5">
