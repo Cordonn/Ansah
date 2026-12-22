@@ -45,10 +45,22 @@ jobs:
 
       - name: Initialize Capacitor Android project
         run: |
+          APP_NAME=$(node -e "try{const c=require('./app-config.json');console.log(c.name||'Ansah')}catch{console.log('Ansah')}")
+          APP_ID=$(node -e "try{const c=require('./app-config.json');console.log(c.packageId||'com.example.ansah')}catch{console.log('com.example.ansah')}")
           npm install --no-save --legacy-peer-deps @capacitor/core @capacitor/cli @capacitor/android
-          npx cap init "Arabic Trainer" "com.example.arabictrainer" --web-dir=www
+          npx cap init "$APP_NAME" "$APP_ID" --web-dir=www
           npx cap add android
           npx cap copy android
+
+      - name: Apply app icon if present
+        run: |
+          ICON_SRC=$(node -e "try{const c=require('./app-config.json');console.log(c.iconPath||'')}catch{}")
+          if [ -n "$ICON_SRC" ] && [ -f "$ICON_SRC" ]; then
+            npm install --no-save --legacy-peer-deps @capacitor/assets
+            mkdir -p assets
+            cp "$ICON_SRC" assets/icon.png
+            npx capacitor-assets generate --android --iconBackgroundColor '#ffffff' --iconBackgroundColorDark '#0f172a' || true
+          fi
 
       - name: Build Debug APK
         run: |
