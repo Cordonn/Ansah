@@ -30,6 +30,7 @@ import {
 import { FontSettingsControl } from './FontSettingsControl';
 import { SettingsModalContent } from './SettingsModalContent';
 import { StudySettings } from '../types/studySettings';
+import { useRotatedScroll } from '../hooks/useRotatedScroll';
 
 interface TopicMenuProps {
   topics: TopicItem[];
@@ -37,6 +38,7 @@ interface TopicMenuProps {
   activeFontName: string | null;
   onFontChange: (name: string | null) => void;
   orientation: 'portrait' | 'landscape';
+  isCssRotated?: boolean;
   onOrientationChange: (mode: 'portrait' | 'landscape') => void;
   studySettings: StudySettings;
   onStudySettingsChange: (next: StudySettings) => void;
@@ -65,6 +67,7 @@ export function TopicMenu({
   activeFontName,
   onFontChange,
   orientation,
+  isCssRotated = false,
   onOrientationChange,
   studySettings,
   onStudySettingsChange,
@@ -95,6 +98,17 @@ export function TopicMenu({
   const [drawerNotice, setDrawerNotice] = useState('');
 
   const repoInputRef = useRef<HTMLInputElement | null>(null);
+  const mainScrollRef = useRef<HTMLElement | null>(null);
+  const drawerScrollRef = useRef<HTMLDivElement | null>(null);
+  const bookmarksScrollRef = useRef<HTMLDivElement | null>(null);
+  const settingsScrollRef = useRef<HTMLDivElement | null>(null);
+
+  useRotatedScroll(mainScrollRef, isCssRotated, topics.length);
+  useRotatedScroll(drawerScrollRef, isCssRotated && showDrawer, showDrawer);
+  useRotatedScroll(bookmarksScrollRef, isCssRotated && showBookmarks, showBookmarks);
+  useRotatedScroll(settingsScrollRef, isCssRotated && showSettings, showSettings);
+
+  const scrollTouchClass = isCssRotated ? 'touch-auto' : 'touch-pan-y';
 
   useEffect(() => {
     setRepoInput(githubConfig.repo);
@@ -319,8 +333,9 @@ export function TopicMenu({
 
       {/* بخش موضوعات + علامت + طلایی کنار موضوعات */}
       <main
+        ref={mainScrollRef}
         aria-label="فهرست موضوعات"
-        className={`relative z-10 mx-auto w-full max-w-6xl flex-1 min-h-0 overflow-y-auto overscroll-contain touch-pan-y px-4 sm:px-6 ${
+        className={`relative z-10 mx-auto w-full max-w-6xl flex-1 min-h-0 overflow-y-auto overscroll-contain px-4 sm:px-6 ${scrollTouchClass} ${
           isLandscape ? 'py-2 pb-5' : 'py-3'
         }`}
       >
@@ -506,8 +521,9 @@ export function TopicMenu({
             </div>
 
             <div
-              className={`flex-1 min-h-0 overflow-y-auto overscroll-contain touch-pan-y ${
-                isLandscape ? 'px-3 pt-2 pb-6' : 'p-4 pb-6'
+              ref={drawerScrollRef}
+              className={`flex-1 min-h-0 overflow-y-auto overscroll-contain ${scrollTouchClass} ${
+                isLandscape ? 'px-3 pt-2 pb-8' : 'p-4 pb-6'
               }`}
             >
               {activeError && (
@@ -688,8 +704,9 @@ export function TopicMenu({
             </div>
 
             <div
-              className={`flex-1 min-h-0 overflow-y-auto overscroll-contain touch-pan-y ${
-                isLandscape ? 'p-3 pb-6' : 'p-4 pb-6'
+              ref={bookmarksScrollRef}
+              className={`flex-1 min-h-0 overflow-y-auto overscroll-contain ${scrollTouchClass} ${
+                isLandscape ? 'p-3 pb-8' : 'p-4 pb-6'
               }`}
             >
               {resolvedBookmarks.length === 0 ? (
@@ -835,10 +852,10 @@ export function TopicMenu({
             aria-modal="true"
             aria-label="تنظیمات برنامه"
             onClick={(e) => e.stopPropagation()}
-            className={`flex w-full max-w-md flex-col overflow-hidden bg-white text-[#16388f] shadow-2xl shadow-[#08153d]/45 ${
+            className={`flex w-full flex-col overflow-hidden bg-white text-[#16388f] shadow-2xl shadow-[#08153d]/45 ${
               isLandscape
-                ? 'h-[95%] max-h-[95%] rounded-xl'
-                : 'max-h-[88%] rounded-2xl'
+                ? 'h-[95%] max-h-[95%] max-w-3xl rounded-xl'
+                : 'max-h-[88%] max-w-md rounded-2xl'
             }`}
           >
             <div
@@ -861,12 +878,14 @@ export function TopicMenu({
             </div>
 
             <div
-              className={`flex-1 min-h-0 overflow-y-auto overscroll-contain touch-pan-y ${
-                isLandscape ? 'p-2.5 pb-5' : 'p-3.5 pb-5'
+              ref={settingsScrollRef}
+              className={`flex-1 min-h-0 overflow-y-auto overscroll-contain ${scrollTouchClass} ${
+                isLandscape ? 'p-2.5 pb-8' : 'p-3.5 pb-8'
               }`}
             >
               <SettingsModalContent
                 settings={studySettings}
+                isLandscape={isLandscape}
                 onChange={onStudySettingsChange}
               />
             </div>

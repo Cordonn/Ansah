@@ -1,6 +1,16 @@
 export type RevealMode = 'buttons' | 'touch';
 export type NavPosition = 'center' | 'sides';
 export type NavSideLayout = 'horizontal' | 'vertical';
+export type BottomTextSizeMode = 'auto-max' | 'compact' | 'pinch';
+
+export const MIN_PINCH_SCALE = 0.35;
+export const MAX_PINCH_SCALE = 5.0;
+export const DEFAULT_PINCH_SCALE = 1.0;
+
+export function clampPinchScale(value: number): number {
+  if (!Number.isFinite(value)) return DEFAULT_PINCH_SCALE;
+  return Math.min(MAX_PINCH_SCALE, Math.max(MIN_PINCH_SCALE, value));
+}
 
 export interface StudyColors {
   arabicText: string;
@@ -15,6 +25,8 @@ export interface StudySettings {
   revealMode: RevealMode;
   navPosition: NavPosition;
   navSideLayout: NavSideLayout;
+  bottomTextSizeMode: BottomTextSizeMode;
+  bottomPinchScale: number;
   colors: StudyColors;
 }
 
@@ -31,6 +43,8 @@ export const DEFAULT_STUDY_SETTINGS: StudySettings = {
   revealMode: 'buttons',
   navPosition: 'center',
   navSideLayout: 'horizontal',
+  bottomTextSizeMode: 'auto-max',
+  bottomPinchScale: DEFAULT_PINCH_SCALE,
   colors: { ...DEFAULT_STUDY_COLORS },
 };
 
@@ -82,6 +96,13 @@ export function loadStudySettings(): StudySettings {
         : DEFAULT_STUDY_COLORS.studyBg,
     };
 
+    const bottomTextSizeMode: BottomTextSizeMode =
+      parsed.bottomTextSizeMode === 'compact' ||
+      parsed.bottomTextSizeMode === 'pinch' ||
+      parsed.bottomTextSizeMode === 'auto-max'
+        ? parsed.bottomTextSizeMode
+        : DEFAULT_STUDY_SETTINGS.bottomTextSizeMode;
+
     return {
       allowSimultaneous:
         typeof parsed.allowSimultaneous === 'boolean'
@@ -95,6 +116,11 @@ export function loadStudySettings(): StudySettings {
       navPosition: parsed.navPosition === 'sides' ? 'sides' : 'center',
       navSideLayout:
         parsed.navSideLayout === 'vertical' ? 'vertical' : 'horizontal',
+      bottomTextSizeMode,
+      bottomPinchScale:
+        typeof parsed.bottomPinchScale === 'number'
+          ? clampPinchScale(parsed.bottomPinchScale)
+          : DEFAULT_PINCH_SCALE,
       colors,
     };
   } catch {

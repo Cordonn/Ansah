@@ -22,14 +22,18 @@ import {
 } from '../utils/calloutSolver';
 import {
   StudySettings,
+  clampPinchScale,
   isDarkHexColor,
 } from '../types/studySettings';
+import { useRotatedScroll } from '../hooks/useRotatedScroll';
 
 interface StudyViewProps {
   topic: TopicItem;
   initialSentenceIndex?: number;
   orientation?: 'portrait' | 'landscape';
+  isCssRotated?: boolean;
   settings: StudySettings;
+  onPinchScaleChange?: (scale: number) => void;
   isBookmarked: (topicId: string, sentenceIndex: number) => boolean;
   onToggleBookmark: (topicId: string, sentenceIndex: number) => void;
   onProgressChange: (topicId: string, sentenceIndex: number) => void;
@@ -57,7 +61,9 @@ export function StudyView({
   topic,
   initialSentenceIndex = 0,
   orientation = 'portrait',
+  isCssRotated = false,
   settings,
+  onPinchScaleChange,
   isBookmarked,
   onToggleBookmark,
   onProgressChange,
@@ -69,6 +75,8 @@ export function StudyView({
     revealMode,
     navPosition,
     navSideLayout,
+    bottomTextSizeMode,
+    bottomPinchScale,
     colors,
   } = settings;
   const isDarkBg = isDarkHexColor(colors.studyBg);
@@ -86,6 +94,7 @@ export function StudyView({
   const [callouts, setCallouts] = useState<SolvedCallout[]>([]);
   const [stageSize, setStageSize] = useState({ width: 0, height: 0 });
   const [animSeed, setAnimSeed] = useState(0);
+  const [pinchBadgePercent, setPinchBadgePercent] = useState<number | null>(null);
 
   const rootRef = useRef<HTMLDivElement | null>(null);
   const headerRef = useRef<HTMLElement | null>(null);
@@ -96,6 +105,11 @@ export function StudyView({
   const revealInnerRef = useRef<HTMLDivElement | null>(null);
   const meaningTextRef = useRef<HTMLParagraphElement | null>(null);
   const noteTextRef = useRef<HTMLParagraphElement | null>(null);
+  const livePinchScaleRef = useRef<number>(bottomPinchScale);
+  const pinchingRef = useRef(false);
+  const suppressTapRef = useRef(false);
+  const badgeTimerRef = useRef<number | null>(null);
+  const wheelCommitTimerRef = useRef<number | null>(null);
 
   const stageRef = useRef<HTMLDivElement | null>(null);
   const rowRef = useRef<HTMLDivElement | null>(null);
@@ -201,6 +215,7 @@ export function StudyView({
 
   // در حالت لمسی: لمس اول -> معنا | لمس دوم -> نکته | لمس بعدی -> دوباره معنا
   const handleTouchAreaTap = () => {
+    if (suppressTapRef.current || pinchingRef.current) return;
     setTouchStage((stage) => {
       if (stage === 'none') return 'meaning';
       if (stage === 'meaning') return hasNote ? 'note' : 'none';
@@ -399,11 +414,117 @@ export function StudyView({
     revealMode === 'touch' ? touchStage === 'meaning' : showMeaning;
   const displayNote =
     hasNote && (revealMode === 'touch' ? touchStage === 'note' : showNote);
+  const compactReveal = revealMode === 'buttons' && allowSimultaneous;
+
+  useEffect(() => {
+    livePinchScaleRef.current = bottomPinchScale;
+  }, [bottomPinchScale]);
+
+  useRotatedScroll(
+    revealOuterRef,
+    isCssRotated && (displayMeaning || displayNote),
+    `${sentenceIndex}-${displayMeaning}-${displayNote}-${bottomTextSizeMode}-${revealMode}`
+  );
+
+  const showTransientPinchBadge = useCallback((scale: number) => {
+    setPinchBadgePercent(Math.round(scale * 100));
+    if (badgeTimerRef.current !== null) {
+      window.clearTimeout(badgeTimerRef.current);
+    }
+    badgeTimerRef.current = window.setTimeout(() => {
+      setPinchBadgePercent(null);
+      badgeTimerRef.current = null;
+    }, 650);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (badgeTimerRef.current !== null) {
+        window.clearTimeout(badgeTimerRef.current);
+      }
+      if (wheelCommitTimerRef.current !== null) {
+        window.clearTimeout(wheelCommitTimerRef.current);
+      }
+    };
+  }, []);
 
   /**
-   * محاسبه بزرگ‌ترین اندازه فونت ممکن برای متن پایین (معنا و نکته)
-   * متناسب با عرض و ارتفاع در دسترس در هر شرایطی (عمودی، افقی، دکمه‌ای، لمسی، همزمان یا تکی)
-   * تا هیچ متنی از دست نرود و در صورت وجود فضا، متن تا حد ممکن بزرگ و خوانا باشد.
+   * اعمال اندازه فونت در حالت پینچ (زوم دو انگشتی) با حداکثر سرعت ۶۰ فریم بر ثانیه
+   */
+  const applyPinchLayout = useCallback(
+    (scale: number) => {
+      const outerEl = revealOuterRef.current;
+      const innerEl = revealInnerRef.current;
+      const rootEl = rootRef.current;
+      if (!outerEl || !innerEl || !rootEl) return;
+
+      const meaningEl = displayMeaning ? meaningTextRef.current : null;
+      const noteEl = displayNote ? noteTextRef.current : null;
+      if (!meaningEl && !noteEl) {
+        outerEl.style.maxHeight = '';
+        outerEl.style.overflowY = '';
+        outerEl.style.justifyContent = '';
+        return;
+      }
+
+      const rootH = rootEl.clientHeight;
+      const rootW = rootEl.clientWidth;
+      const headerH = headerRef.current?.offsetHeight ?? 48;
+      const otherFooterH =
+        navPosition === 'center'
+          ? (navRowRef.current?.offsetHeight ?? 40) + 18
+          : (revealMode === 'buttons'
+              ? (revealButtonsRef.current?.offsetHeight ?? 40) + 6
+              : 0) + 16;
+      const usableH = Math.max(100, rootH - headerH - otherFooterH);
+      const isLandscape =
+        orientation === 'landscape' || (rootW > rootH && rootH < 520);
+      const minSentenceReserve =
+        selectedWordIdx !== null
+          ? isLandscape
+            ? 108
+            : 160
+          : isLandscape
+            ? 56
+            : 76;
+      const maxH = Math.max(56, usableH - minSentenceReserve);
+
+      const lineHeightFor = (px: number) =>
+        px >= 36 ? '1.26' : px >= 22 ? '1.36' : px >= 14 ? '1.4' : '1.3';
+
+      if (meaningEl && noteEl) {
+        const mPx = Math.min(92, Math.max(7, Math.round(16 * scale)));
+        const nPx = Math.min(74, Math.max(7, Math.round(13 * scale)));
+        meaningEl.style.fontSize = `${mPx}px`;
+        meaningEl.style.lineHeight = lineHeightFor(mPx);
+        noteEl.style.fontSize = `${nPx}px`;
+        noteEl.style.lineHeight = lineHeightFor(nPx);
+      } else if (meaningEl) {
+        const mPx = Math.min(110, Math.max(8, Math.round(22 * scale)));
+        meaningEl.style.fontSize = `${mPx}px`;
+        meaningEl.style.lineHeight = lineHeightFor(mPx);
+      } else if (noteEl) {
+        const nPx = Math.min(110, Math.max(8, Math.round(22 * scale)));
+        noteEl.style.fontSize = `${nPx}px`;
+        noteEl.style.lineHeight = lineHeightFor(nPx);
+      }
+
+      outerEl.style.maxHeight = `${maxH}px`;
+      const needsScroll = innerEl.scrollHeight > Math.max(24, maxH - 4);
+      outerEl.style.overflowY = needsScroll ? 'auto' : 'visible';
+      outerEl.style.justifyContent = needsScroll ? 'flex-start' : 'center';
+      if (!needsScroll) {
+        outerEl.scrollTop = 0;
+      }
+    },
+    [displayMeaning, displayNote, navPosition, orientation, revealMode, selectedWordIdx]
+  );
+
+  /**
+   * محاسبه اندازه فونت متن پایین بر اساس حالت انتخاب‌شده در تنظیمات:
+   * - auto-max: بزرگ‌ترین اندازه ممکن بدون از دست رفتن متن
+   * - compact: اندازه ثابت و جمع‌وجور قبلی
+   * - pinch: اندازه دلخواه کاربر با زوم دو انگشتی (پینچ این و پینچ آوت)
    */
   const fitBottomText = useCallback(() => {
     const outerEl = revealOuterRef.current;
@@ -413,6 +534,7 @@ export function StudyView({
 
     const meaningEl = displayMeaning ? meaningTextRef.current : null;
     const noteEl = displayNote ? noteTextRef.current : null;
+
     if (!meaningEl && !noteEl) {
       outerEl.style.maxHeight = '';
       outerEl.style.overflowY = '';
@@ -421,6 +543,32 @@ export function StudyView({
       return;
     }
 
+    // حالت جمع‌وجور قبلی: تمام استایل‌های خطی پاک شوند تا کلاس‌های قبلی اعمال شوند
+    if (bottomTextSizeMode === 'compact') {
+      if (meaningEl) {
+        meaningEl.style.fontSize = '';
+        meaningEl.style.lineHeight = '';
+      }
+      if (noteEl) {
+        noteEl.style.fontSize = '';
+        noteEl.style.lineHeight = '';
+      }
+      outerEl.style.maxHeight = '';
+      outerEl.style.overflowY = '';
+      const compactCap =
+        orientation === 'landscape' ? 108 : Math.round(rootEl.clientHeight * 0.28);
+      const compactOverflow = meaningScrollable && innerEl.scrollHeight > compactCap - 4;
+      outerEl.style.justifyContent = compactOverflow ? 'flex-start' : 'center';
+      return;
+    }
+
+    // حالت پینچ (بزرگ‌نمایی دو انگشتی)
+    if (bottomTextSizeMode === 'pinch') {
+      applyPinchLayout(livePinchScaleRef.current);
+      return;
+    }
+
+    // حالت auto-max: بزرگ‌ترین اندازه ممکن
     const rootH = rootEl.clientHeight;
     const rootW = rootEl.clientWidth;
     if (rootH < 80 || rootW < 80) return;
@@ -562,6 +710,8 @@ export function StudyView({
       finalize(8, emergencyMaxH, true);
     }
   }, [
+    applyPinchLayout,
+    bottomTextSizeMode,
     displayMeaning,
     displayNote,
     meaningScrollable,
@@ -575,6 +725,96 @@ export function StudyView({
     fitSentenceToSingleLine();
     computeArrows();
   }, [computeArrows, fitSentenceToSingleLine]);
+
+  // شنونده زوم دو انگشتی (پینچ این و پینچ آوت) + زوم ترکپد روی کل نوار پایین در حالت pinch
+  useEffect(() => {
+    const footerEl = footerRef.current;
+    if (!footerEl || bottomTextSizeMode !== 'pinch') return;
+    if (!displayMeaning && !displayNote) return;
+
+    let startDist = 0;
+    let startScale = livePinchScaleRef.current;
+
+    const getDistance = (t1: Touch, t2: Touch) =>
+      Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY);
+
+    const onTouchStart = (e: TouchEvent) => {
+      if (e.touches.length === 2) {
+        const dist = getDistance(e.touches[0], e.touches[1]);
+        if (dist > 8) {
+          startDist = dist;
+          startScale = livePinchScaleRef.current;
+          pinchingRef.current = true;
+          suppressTapRef.current = true;
+          showTransientPinchBadge(startScale);
+        }
+      }
+    };
+
+    const onTouchMove = (e: TouchEvent) => {
+      if (!pinchingRef.current || e.touches.length !== 2 || startDist <= 8) return;
+      if (e.cancelable) {
+        e.preventDefault();
+      }
+      const dist = getDistance(e.touches[0], e.touches[1]);
+      const nextScale = clampPinchScale(startScale * (dist / startDist));
+      livePinchScaleRef.current = nextScale;
+      applyPinchLayout(nextScale);
+      showTransientPinchBadge(nextScale);
+    };
+
+    const finishPinch = (e: TouchEvent) => {
+      if (!pinchingRef.current) return;
+      if (e.touches.length < 2) {
+        pinchingRef.current = false;
+        onPinchScaleChange?.(livePinchScaleRef.current);
+        recalcAll();
+        window.setTimeout(() => {
+          suppressTapRef.current = false;
+        }, 220);
+      }
+    };
+
+    const onWheel = (e: WheelEvent) => {
+      if (!e.ctrlKey && !e.metaKey) return;
+      e.preventDefault();
+      const factor = Math.exp(-e.deltaY * 0.004);
+      const nextScale = clampPinchScale(livePinchScaleRef.current * factor);
+      livePinchScaleRef.current = nextScale;
+      applyPinchLayout(nextScale);
+      showTransientPinchBadge(nextScale);
+      if (wheelCommitTimerRef.current !== null) {
+        window.clearTimeout(wheelCommitTimerRef.current);
+      }
+      wheelCommitTimerRef.current = window.setTimeout(() => {
+        onPinchScaleChange?.(livePinchScaleRef.current);
+        recalcAll();
+        wheelCommitTimerRef.current = null;
+      }, 140);
+    };
+
+    footerEl.addEventListener('touchstart', onTouchStart, { passive: true });
+    footerEl.addEventListener('touchmove', onTouchMove, { passive: false });
+    footerEl.addEventListener('touchend', finishPinch, { passive: true });
+    footerEl.addEventListener('touchcancel', finishPinch, { passive: true });
+    footerEl.addEventListener('wheel', onWheel, { passive: false });
+
+    return () => {
+      footerEl.removeEventListener('touchstart', onTouchStart);
+      footerEl.removeEventListener('touchmove', onTouchMove);
+      footerEl.removeEventListener('touchend', finishPinch);
+      footerEl.removeEventListener('touchcancel', finishPinch);
+      footerEl.removeEventListener('wheel', onWheel);
+    };
+  }, [
+    applyPinchLayout,
+    bottomTextSizeMode,
+    displayMeaning,
+    displayNote,
+    onPinchScaleChange,
+    recalcAll,
+    showTransientPinchBadge,
+  ]);
 
   useLayoutEffect(() => {
     fitBottomText();
@@ -592,6 +832,8 @@ export function StudyView({
     navSideLayout,
     meaningScrollable,
     allowSimultaneous,
+    bottomTextSizeMode,
+    bottomPinchScale,
     animSeed,
     orientation,
     currentSentence?.meaning,
@@ -653,18 +895,39 @@ export function StudyView({
     ? 'inline-flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-md border border-white/20 bg-white/10 text-white transition-colors duration-150 hover:bg-white/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60'
     : 'inline-flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-md border border-[#dbe4f5] bg-white text-[#4560a3] transition-colors duration-150 hover:bg-[#f2f6fd] hover:text-[#16388f] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#16388f]';
 
+  const compactScrollClass =
+    bottomTextSizeMode === 'compact'
+      ? meaningScrollable
+        ? orientation === 'landscape'
+          ? 'max-h-[108px] overflow-y-auto'
+          : 'max-h-[28vh] overflow-y-auto'
+        : 'overflow-visible'
+      : '';
+
+  const revealTouchClass =
+    bottomTextSizeMode === 'pinch' || isCssRotated ? 'touch-auto' : 'touch-pan-y';
+
   const renderRevealContent = (interactiveTouch: boolean) => {
     const hasVisibleText = displayMeaning || displayNote;
+    const isCompactMode = bottomTextSizeMode === 'compact';
     const textBlock = hasVisibleText ? (
       <div
         ref={revealInnerRef}
-        className="callout-enter w-full space-y-1 py-0.5 text-center"
+        className={`callout-enter w-full py-0.5 text-center ${
+          isCompactMode ? 'space-y-0.5' : 'space-y-1'
+        }`}
       >
         {displayMeaning && currentSentence && (
           <p
             ref={meaningTextRef}
             style={{ color: colors.meaningText }}
-            className="break-words font-bold [overflow-wrap:anywhere]"
+            className={
+              isCompactMode
+                ? compactReveal
+                  ? 'break-words text-xs font-semibold leading-snug sm:text-sm [overflow-wrap:anywhere]'
+                  : 'break-words text-base font-bold leading-relaxed sm:text-lg md:text-xl [overflow-wrap:anywhere]'
+                : 'break-words font-bold [overflow-wrap:anywhere]'
+            }
           >
             {currentSentence.meaning}
           </p>
@@ -673,7 +936,13 @@ export function StudyView({
           <p
             ref={noteTextRef}
             style={{ color: colors.noteText }}
-            className="break-words font-semibold [overflow-wrap:anywhere]"
+            className={
+              isCompactMode
+                ? compactReveal
+                  ? 'break-words text-[11px] font-normal leading-snug sm:text-xs [overflow-wrap:anywhere]'
+                  : 'break-words text-[15px] font-semibold leading-relaxed sm:text-base md:text-lg [overflow-wrap:anywhere]'
+                : 'break-words font-semibold [overflow-wrap:anywhere]'
+            }
           >
             {currentSentence.note.trim()}
           </p>
@@ -695,7 +964,7 @@ export function StudyView({
             }
           }}
           aria-label="نمایش معنا یا نکته"
-          className={`flex min-h-[48px] w-full cursor-pointer select-none flex-col items-center justify-center rounded-lg px-1.5 py-0.5 overscroll-contain touch-pan-y transition-colors focus-visible:outline-none focus-visible:ring-2 ${
+          className={`flex min-h-[48px] w-full cursor-pointer select-none flex-col items-center justify-center rounded-lg px-1.5 py-0.5 overscroll-contain transition-colors focus-visible:outline-none focus-visible:ring-2 ${revealTouchClass} ${compactScrollClass} ${
             isDarkBg ? 'focus-visible:ring-white/40' : 'focus-visible:ring-[#16388f]/25'
           }`}
         >
@@ -708,7 +977,7 @@ export function StudyView({
     return (
       <div
         ref={revealOuterRef}
-        className="w-full px-1 overscroll-contain touch-pan-y"
+        className={`flex w-full flex-col items-center px-1 overscroll-contain ${revealTouchClass} ${compactScrollClass}`}
       >
         {textBlock}
       </div>
@@ -1097,16 +1366,26 @@ export function StudyView({
             </div>
           </main>
 
-          {/* نوار پایین: قابل تنظیم در وسط یا کناره‌ها (افقی/عمودی) و حالت دکمه‌ای یا لمسی */}
+          {/* نوار پایین: قابل تنظیم در وسط یا کناره‌ها (افقی/عمودی)، دکمه‌ای یا لمسی، و زوم دو انگشتی */}
           <footer
             ref={footerRef}
-            className={`shrink-0 border-t px-2 py-1.5 sm:px-4 sm:py-2 ${surfaceBorderClass}`}
+            className={`relative shrink-0 border-t px-2 py-1.5 sm:px-4 sm:py-2 ${surfaceBorderClass} ${
+              bottomTextSizeMode === 'pinch' ? 'touch-auto' : ''
+            }`}
             style={{
               backgroundColor: isDarkBg
                 ? 'rgba(255,255,255,0.05)'
                 : 'rgba(248,250,255,0.88)',
             }}
           >
+            {pinchBadgePercent !== null && (
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute -top-7 left-1/2 z-40 -translate-x-1/2 rounded-full bg-[#16388f]/90 px-2.5 py-0.5 text-[11px] font-bold text-white shadow-md tabular-nums"
+              >
+                {toPersianDigits(pinchBadgePercent)}٪
+              </div>
+            )}
             {navPosition === 'center' ? (
               <div className="flex w-full flex-col items-center gap-1">
                 {renderRevealContent(revealMode === 'touch')}

@@ -533,7 +533,15 @@ export default function App() {
             topic={activeTopic}
             initialSentenceIndex={initialSentenceIndex}
             orientation={orientation}
+            isCssRotated={shouldRotateLandscape}
             settings={studySettings}
+            onPinchScaleChange={(scale) =>
+              setStudySettings((prev) =>
+                Math.abs(prev.bottomPinchScale - scale) < 0.005
+                  ? prev
+                  : { ...prev, bottomPinchScale: scale }
+              )
+            }
             isBookmarked={isBookmarked}
             onToggleBookmark={toggleBookmark}
             onProgressChange={handleProgressChange}
@@ -546,6 +554,7 @@ export default function App() {
             activeFontName={activeFontName}
             onFontChange={setActiveFontName}
             orientation={orientation}
+            isCssRotated={shouldRotateLandscape}
             onOrientationChange={setOrientation}
             studySettings={studySettings}
             onStudySettingsChange={setStudySettings}

@@ -1,5 +1,8 @@
 import { RotateCcw } from 'lucide-react';
+import { toPersianDigits } from '../data/topics';
 import {
+  BottomTextSizeMode,
+  DEFAULT_PINCH_SCALE,
   DEFAULT_STUDY_COLORS,
   StudyColors,
   StudySettings,
@@ -99,11 +102,19 @@ const BG_SWATCHES = ['#ffffff', '#fdf8ef', '#f1f5f9', '#0f172a', '#1e1b2e'];
 
 interface SettingsModalContentProps {
   settings: StudySettings;
+  isLandscape?: boolean;
   onChange: (next: StudySettings) => void;
 }
 
+const SIZE_MODE_OPTIONS: { value: BottomTextSizeMode; label: string }[] = [
+  { value: 'auto-max', label: 'بزرگترین' },
+  { value: 'compact', label: 'جمع‌وجور' },
+  { value: 'pinch', label: 'دو انگشتی' },
+];
+
 export function SettingsModalContent({
   settings,
+  isLandscape = false,
   onChange,
 }: SettingsModalContentProps) {
   const update = (patch: Partial<StudySettings>) =>
@@ -121,8 +132,15 @@ export function SettingsModalContent({
     settings.colors.noteText.toLowerCase() !== DEFAULT_STUDY_COLORS.noteText ||
     settings.colors.studyBg.toLowerCase() !== DEFAULT_STUDY_COLORS.studyBg;
 
+  const pinchPercent = Math.round(settings.bottomPinchScale * 100);
+  const pinchModified = Math.abs(settings.bottomPinchScale - DEFAULT_PINCH_SCALE) > 0.01;
+
   return (
-    <div className="space-y-4 text-right">
+    <div
+      className={`text-right ${
+        isLandscape ? 'grid grid-cols-2 items-start gap-2.5' : 'space-y-4'
+      }`}
+    >
       {/* بخش ۱: معنا و نکته */}
       <section className="space-y-3 rounded-xl border border-[#e6edf9] bg-[#f8faff] p-3">
         <h3 className="text-[11px] font-bold text-[#4560a3]">معنا و نکته</h3>
@@ -182,6 +200,61 @@ export function SettingsModalContent({
           />
         </div>
 
+        <div className="space-y-1.5 border-t border-[#e6edf9] pt-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-bold text-[#16388f]">
+              اندازه متن نوار پایین
+            </span>
+            {settings.bottomTextSizeMode === 'pinch' && (
+              <div className="flex items-center gap-1.5">
+                <span className="text-[10.5px] font-semibold text-[#4560a3] tabular-nums">
+                  {toPersianDigits(pinchPercent)}٪
+                </span>
+                <button
+                  type="button"
+                  disabled={!pinchModified}
+                  onClick={() => update({ bottomPinchScale: DEFAULT_PINCH_SCALE })}
+                  className="inline-flex cursor-pointer items-center gap-0.5 rounded-md px-1.5 py-0.5 text-[10px] font-medium text-[#16388f] transition-colors hover:bg-[#e6edf9] disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  <RotateCcw className="h-2.5 w-2.5" aria-hidden="true" />
+                  <span>۱۰۰٪</span>
+                </button>
+              </div>
+            )}
+          </div>
+          <div
+            role="group"
+            aria-label="اندازه متن نوار پایین"
+            className="grid grid-cols-3 gap-1 rounded-lg bg-[#e6edf9] p-0.5"
+          >
+            {SIZE_MODE_OPTIONS.map((opt) => {
+              const active = settings.bottomTextSizeMode === opt.value;
+              return (
+                <button
+                  key={opt.value}
+                  type="button"
+                  onClick={() => update({ bottomTextSizeMode: opt.value })}
+                  aria-pressed={active}
+                  className={`h-8 cursor-pointer rounded-md px-1 text-[11px] font-semibold transition-colors ${
+                    active
+                      ? 'bg-[#16388f] text-white shadow-xs'
+                      : 'text-[#4560a3] hover:text-[#16388f]'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
+          </div>
+          <p className="text-[10.5px] leading-snug text-[#4560a3]">
+            {settings.bottomTextSizeMode === 'auto-max'
+              ? 'متن پایین در هر حالتی خودکار به بزرگ‌ترین اندازه ممکن تنظیم می‌شود.'
+              : settings.bottomTextSizeMode === 'compact'
+                ? 'اندازه ثابت و جمع‌وجور قبلی برای معنا و نکته اعمال می‌شود.'
+                : 'روی متن نوار پایین با دو انگشت نزدیک یا دور کنید (پینچ) تا به هر اندازه دلخواه کوچک یا بزرگ شود.'}
+          </p>
+        </div>
+
         <div className="border-t border-[#e6edf9] pt-2.5">
           <ToggleRow
             label="اسکرول نوار معنی و نکته"
@@ -196,6 +269,7 @@ export function SettingsModalContent({
         </div>
       </section>
 
+      <div className={isLandscape ? 'space-y-2.5' : 'space-y-4'}>
       {/* بخش ۲: جایگاه دکمه‌های ناوبری */}
       <section className="space-y-3 rounded-xl border border-[#e6edf9] bg-[#f8faff] p-3">
         <h3 className="text-[11px] font-bold text-[#4560a3]">
@@ -319,6 +393,7 @@ export function SettingsModalContent({
           onChange={(hex) => updateColor('studyBg', hex)}
         />
       </section>
+      </div>
     </div>
   );
 }
