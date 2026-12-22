@@ -23,17 +23,17 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
 
       - name: Setup Java
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: 17
 
       - name: Install dependencies and build Vite app
         run: |
-          npm ci || npm install
+          npm install --no-audit --no-fund --legacy-peer-deps
           npm run build
 
       - name: Prepare web assets
@@ -45,7 +45,7 @@ jobs:
 
       - name: Initialize Capacitor Android project
         run: |
-          npm install --no-save @capacitor/core @capacitor/cli @capacitor/android
+          npm install --no-save --legacy-peer-deps @capacitor/core @capacitor/cli @capacitor/android
           npx cap init "Arabic Trainer" "com.example.arabictrainer" --web-dir=www
           npx cap add android
           npx cap copy android
