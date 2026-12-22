@@ -2,9 +2,9 @@ import { useEffect, useRef, useState } from 'react';
 import {
   Bookmark,
   Check,
-  ChevronDown,
   Download,
   Loader2,
+  Plus,
   RefreshCw,
   Trash2,
   X,
@@ -14,6 +14,7 @@ import {
   GitHubConfig,
   GitHubTopicFile,
   TopicItem,
+  formatTitleFromFileName,
   toPersianDigits,
 } from '../data/topics';
 import {
@@ -24,12 +25,13 @@ import {
   ArabicBottomMural,
   ArabicGoldBackdrop,
 } from './ArabicArchitectureDecor';
-import ansahIcon from '../assets/images/ansah_palm_icon_1797942316496.jpg';
+import { FontSettingsControl } from './FontSettingsControl';
 
 interface TopicMenuProps {
   topics: TopicItem[];
   bookmarks: BookmarkRef[];
-  progress: Record<string, number>;
+  activeFontName: string | null;
+  onFontChange: (name: string | null) => void;
   githubConfig: GitHubConfig;
   githubFiles: GitHubTopicFile[];
   githubListSource: 'api' | 'version.json' | null;
@@ -45,7 +47,6 @@ interface TopicMenuProps {
   onDeleteTopic: (topicId: string) => void;
   onSelectTopic: (topic: TopicItem, sentenceIndex?: number) => void;
   onRemoveBookmark: (topicId: string, sentenceIndex: number) => void;
-  onDownloadStandalone: () => void;
 }
 
 type BookmarkTab = 'chronological' | 'grouped';
@@ -53,7 +54,8 @@ type BookmarkTab = 'chronological' | 'grouped';
 export function TopicMenu({
   topics,
   bookmarks,
-  progress,
+  activeFontName,
+  onFontChange,
   githubConfig,
   githubFiles,
   githubListSource,
@@ -65,12 +67,11 @@ export function TopicMenu({
   onDeleteTopic,
   onSelectTopic,
   onRemoveBookmark,
-  onDownloadStandalone,
 }: TopicMenuProps) {
   const [showBookmarks, setShowBookmarks] = useState(false);
   const [bookmarkTab, setBookmarkTab] = useState<BookmarkTab>('grouped');
 
-  // کشوی بازشونده دریافت موضوع از GitHub
+  // پنجره کشیدن موضوع از GitHub (بازشو با علامت + طلایی)
   const [showDrawer, setShowDrawer] = useState(false);
   const [repoInput, setRepoInput] = useState(githubConfig.repo);
   const [branchInput, setBranchInput] = useState(githubConfig.branch);
@@ -86,6 +87,18 @@ export function TopicMenu({
     setBranchInput(githubConfig.branch);
     setFolderInput(githubConfig.folder);
   }, [githubConfig.repo, githubConfig.branch, githubConfig.folder]);
+
+  useEffect(() => {
+    if (!showDrawer && !showBookmarks) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setShowDrawer(false);
+        setShowBookmarks(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [showDrawer, showBookmarks]);
 
   const loadFilesList = async (overrideCfg?: GitHubConfig) => {
     const cfg = normalizeGitHubConfig(
@@ -108,10 +121,10 @@ export function TopicMenu({
     }
   };
 
-  const handleToggleDrawer = () => {
-    const nextOpen = !showDrawer;
-    setShowDrawer(nextOpen);
-    if (nextOpen && githubFiles.length === 0 && !loadingGithubList && !githubListError) {
+  const handleOpenDrawer = () => {
+    setShowBookmarks(false);
+    setShowDrawer(true);
+    if (githubFiles.length === 0 && !loadingGithubList && !githubListError) {
       void loadFilesList();
     }
   };
@@ -131,8 +144,9 @@ export function TopicMenu({
     try {
       const pulled = await fetchGitHubTopicFile(cfg, file);
       onAddTopics(pulled);
+      const displayTitle = formatTitleFromFileName(file.name) || file.name;
       setDrawerNotice(
-        `«${file.name.replace(/\.json$/i, '')}» دریافت شد و به بالای فهرست اضافه شد.`
+        `«${displayTitle}» دریافت شد و به بالای فهرست اضافه شد.`
       );
     } catch (err) {
       setPullError(
@@ -167,285 +181,357 @@ export function TopicMenu({
 
   return (
     <div
-      className="relative flex min-h-screen w-full flex-col overflow-x-hidden"
+      className="relative flex h-dvh w-full flex-col overflow-hidden"
       style={{
         background: 'linear-gradient(160deg, #10245c 0%, #17347f 55%, #1e439c 100%)',
       }}
     >
+      {/* پس‌زمینه طلایی با طرح‌های هنری کوچک و بته‌جقه */}
       <ArabicGoldBackdrop />
 
-      <div className="relative z-10 mx-auto w-full max-w-6xl flex-1 px-5 pt-8 pb-4 sm:px-8 sm:pt-12">
-        {/* نوار بالای صفحه شامل کشوی بازشونده کشیدن موضوع از GitHub */}
-        <header className="mb-8 text-center text-white sm:mb-10">
-          <div className="mb-6 flex flex-wrap items-center justify-center gap-3">
+      {/* نوار بالا و عنوان جمع‌وجور */}
+      <div className="relative z-20 mx-auto w-full max-w-6xl shrink-0 px-4 pt-3.5 pb-2 sm:px-6 sm:pt-4">
+        <header className="text-center text-white">
+          <div className="mb-2.5 flex items-center justify-between gap-2">
             <button
               type="button"
-              onClick={handleToggleDrawer}
-              aria-expanded={showDrawer}
-              className="inline-flex min-h-[42px] cursor-pointer items-center gap-2 whitespace-nowrap rounded-lg border border-[#d8b44c]/45 bg-white/12 px-4 py-2 text-sm font-semibold text-white transition-colors duration-150 hover:border-[#d8b44c]/75 hover:bg-white/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d8b44c]/70"
-            >
-              <ChevronDown
-                className={`h-4 w-4 shrink-0 text-[#f0d88b] transition-transform duration-200 ${
-                  showDrawer ? 'rotate-180' : ''
-                }`}
-                aria-hidden="true"
-              />
-              <span>کشیدن موضوع از GitHub</span>
-              {loadingGithubList && (
-                <Loader2
-                  className="h-3.5 w-3.5 animate-spin text-[#f0d88b]"
-                  aria-hidden="true"
-                />
-              )}
-              {!loadingGithubList && githubFiles.length > 0 && (
-                <span className="text-xs font-normal text-[#f0d88b] tabular-nums">
-                  ({toPersianDigits(githubFiles.length)})
-                </span>
-              )}
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setShowBookmarks((open) => !open)}
+              onClick={() => {
+                setShowDrawer(false);
+                setShowBookmarks(true);
+              }}
               aria-expanded={showBookmarks}
-              className="inline-flex min-h-[42px] cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#d8b44c]/35 bg-white/10 px-3.5 py-2 text-sm font-medium text-white transition-colors duration-150 hover:border-[#d8b44c]/65 hover:bg-white/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d8b44c]/70"
+              className="inline-flex h-8 cursor-pointer items-center gap-1 whitespace-nowrap rounded-lg border border-[#d8b44c]/40 bg-white/10 px-2.5 text-xs font-medium text-white transition-colors duration-150 hover:border-[#d8b44c]/75 hover:bg-white/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d8b44c]/70"
             >
               <Bookmark
-                className={`h-4 w-4 shrink-0 ${
-                  resolvedBookmarks.length > 0 ? 'fill-amber-400 text-amber-300' : 'text-[#f0d88b]'
+                className={`h-3.5 w-3.5 shrink-0 ${
+                  resolvedBookmarks.length > 0
+                    ? 'fill-amber-400 text-amber-300'
+                    : 'text-[#f0d88b]'
                 }`}
                 aria-hidden="true"
               />
-              <span>
-                نشانک‌های من ({toPersianDigits(resolvedBookmarks.length)})
-              </span>
+              <span>نشانک‌ها ({toPersianDigits(resolvedBookmarks.length)})</span>
             </button>
-          </div>
 
-          <div className="mb-3 flex justify-center">
-            <img
-              src={ansahIcon}
-              alt="نشان انسه"
-              className="h-20 w-20 rounded-2xl border border-[#d8b44c]/65 object-cover shadow-lg shadow-[#08153d]/45 sm:h-24 sm:w-24"
+            <FontSettingsControl
+              activeFontName={activeFontName}
+              onFontChange={onFontChange}
             />
           </div>
 
-          <h1 className="font-arabic text-4xl font-bold tracking-tight text-white sm:text-5xl [text-wrap:balance]">
-            انسه
-          </h1>
-          <div className="mt-2 flex items-center justify-center gap-2 text-sm text-white/80 tabular-nums">
-            <span>{toPersianDigits(topics.length)} موضوع ذخیره‌شده</span>
-            <span className="text-[#d8b44c]/70" aria-hidden="true">
-              ·
-            </span>
-            <span dir="ltr" className="text-xs text-[#f0d88b]/90">
-              {githubConfig.repo}
-            </span>
+          <div className="flex items-center justify-center gap-2.5">
+            <img
+              src="/icon.svg"
+              alt="نشان انسه"
+              className="h-11 w-11 rounded-xl border border-[#d8b44c]/65 shadow-md shadow-[#08153d]/45 sm:h-12 sm:w-12"
+            />
+            <div className="text-right">
+              <h1 className="font-arabic text-2xl font-bold leading-tight text-white sm:text-3xl">
+                انسه
+              </h1>
+              <div className="flex items-center gap-1.5 text-[11px] text-white/75 tabular-nums">
+                <span>{toPersianDigits(topics.length)} موضوع</span>
+                <span className="text-[#d8b44c]/70" aria-hidden="true">
+                  ·
+                </span>
+                <span dir="ltr" className="text-[#f0d88b]/90">
+                  {githubConfig.repo}
+                </span>
+              </div>
+            </div>
           </div>
         </header>
+      </div>
 
-        {/* کشوی دریافت موضوعات از GitHub */}
-        {showDrawer && (
-          <section
+      {/* بخش موضوعات + علامت + طلایی کنار موضوعات (تمام در یک صفحه بدون اسکرول بدنه) */}
+      <main
+        aria-label="فهرست موضوعات"
+        className="relative z-10 mx-auto w-full max-w-6xl flex-1 min-h-0 overflow-y-auto px-4 py-3 sm:px-6"
+      >
+        <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
+          {/* دکمه + طلایی برای کشیدن موضوع از GitHub در کنار موضوعات */}
+          <button
+            type="button"
+            onClick={handleOpenDrawer}
             aria-label="کشیدن موضوع از GitHub"
-            className="mb-8 rounded-2xl bg-white p-5 text-[#16388f] shadow-xl shadow-[#08153d]/30 sm:p-6"
+            title={
+              githubFiles.length > 0
+                ? `افزودن موضوع از GitHub (${toPersianDigits(githubFiles.length)} فایل)`
+                : 'افزودن موضوع از GitHub'
+            }
+            className="flex h-[46px] cursor-pointer items-center justify-center rounded-lg border border-[#f5e3a4]/80 bg-gradient-to-br from-[#e6c45a] via-[#d8b44c] to-[#be932d] text-[#10245c] shadow-sm shadow-[#08153d]/30 transition-all duration-150 hover:-translate-y-0.5 hover:brightness-105 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#f5e3a4]"
           >
-            <div className="mb-4 flex items-center justify-between gap-3 border-b border-[#dbe4f5] pb-3">
-              <h2 className="text-base font-bold text-[#16388f] sm:text-lg">
-                دریافت فایل‌های JSON از GitHub
+            {loadingGithubList ? (
+              <Loader2 className="h-5 w-5 animate-spin" aria-hidden="true" />
+            ) : (
+              <Plus className="h-5 w-5 stroke-[2.75]" aria-hidden="true" />
+            )}
+          </button>
+
+          {topics.map((topic) => (
+            <div
+              key={topic.id}
+              className="group flex h-[46px] items-center justify-between gap-1 rounded-lg bg-white px-3 text-right text-[#16388f] shadow-sm shadow-[#08153d]/20 transition-all duration-150 hover:-translate-y-0.5 hover:shadow-md"
+            >
+              <button
+                type="button"
+                onClick={() => onSelectTopic(topic)}
+                className="font-arabic min-w-0 flex-1 cursor-pointer truncate text-right text-base font-bold leading-snug text-[#16388f] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#16388f]"
+              >
+                {topic.title}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => onDeleteTopic(topic.id)}
+                aria-label={`حذف موضوع ${topic.title}`}
+                title="حذف موضوع"
+                className="inline-flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-md text-[#8699c6] opacity-70 transition-colors hover:bg-red-50 hover:text-[#b91c1c] hover:opacity-100"
+              >
+                <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+            </div>
+          ))}
+        </div>
+
+        {topics.length === 0 && (
+          <p className="mt-4 text-center text-xs text-white/80">
+            برای افزودن موضوع، روی علامت{' '}
+            <span className="font-bold text-[#f0d88b]">+</span> طلایی بزنید.
+          </p>
+        )}
+      </main>
+
+      {/* نقاشی خانه‌های قدیمی عربی و نخل‌های زرشکی-طلایی در پایین + متن پایانی دقیقاً لب پایین */}
+      <div className="relative z-10 mt-auto w-full shrink-0">
+        <ArabicBottomMural />
+        <p className="w-full bg-[#10245c]/75 px-3 py-1 text-center text-[10.5px] leading-tight text-white/80">
+          بدون موضوع ثابت؛ خواندن از پوشه «{githubConfig.folder}» در{' '}
+          <span dir="ltr">{githubConfig.repo}</span>
+        </p>
+      </div>
+
+      {/* پنجره دریافت فایل‌های JSON از GitHub (مودال بدون ایجاد اسکرول در صفحه) */}
+      {showDrawer && (
+        <div
+          className="fixed inset-0 z-40 flex items-center justify-center bg-[#08153d]/60 p-3 backdrop-blur-[2px]"
+          onClick={() => setShowDrawer(false)}
+        >
+          <section
+            role="dialog"
+            aria-modal="true"
+            aria-label="دریافت موضوع از GitHub"
+            onClick={(e) => e.stopPropagation()}
+            className="flex max-h-[84dvh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl bg-white text-[#16388f] shadow-2xl shadow-[#08153d]/45"
+          >
+            <div className="flex shrink-0 items-center justify-between gap-2 border-b border-[#dbe4f5] px-4 py-3">
+              <h2 className="text-sm font-bold text-[#16388f] sm:text-base">
+                دریافت موضوع از GitHub
               </h2>
               <button
                 type="button"
                 onClick={() => setShowDrawer(false)}
                 aria-label="بستن"
-                className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg border border-[#dbe4f5] text-[#4560a3] transition-colors hover:bg-[#f2f6fd] hover:text-[#16388f]"
+                className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg border border-[#dbe4f5] text-[#4560a3] transition-colors hover:bg-[#f2f6fd] hover:text-[#16388f]"
               >
                 <X className="h-4 w-4" aria-hidden="true" />
               </button>
             </div>
 
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                void loadFilesList();
-              }}
-              className="grid grid-cols-1 gap-3 sm:grid-cols-12"
-            >
-              <label className="flex flex-col gap-1 text-right sm:col-span-5">
-                <span className="text-xs font-medium text-[#4560a3]">
-                  مخزن (user/repo)
-                </span>
-                <input
-                  ref={repoInputRef}
-                  type="text"
-                  dir="ltr"
-                  value={repoInput}
-                  onChange={(e) => setRepoInput(e.target.value)}
-                  placeholder="Cordonn/Ansah"
-                  className="h-10 rounded-lg border border-[#cddaf2] bg-[#f8faff] px-3 text-left text-sm text-[#16388f] placeholder:text-[#8699c6] focus:border-[#16388f] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#16388f]/20"
-                />
-              </label>
-
-              <label className="flex flex-col gap-1 text-right sm:col-span-2">
-                <span className="text-xs font-medium text-[#4560a3]">شاخه</span>
-                <input
-                  type="text"
-                  dir="ltr"
-                  value={branchInput}
-                  onChange={(e) => setBranchInput(e.target.value)}
-                  placeholder="main"
-                  className="h-10 rounded-lg border border-[#cddaf2] bg-[#f8faff] px-3 text-left text-sm text-[#16388f] placeholder:text-[#8699c6] focus:border-[#16388f] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#16388f]/20"
-                />
-              </label>
-
-              <label className="flex flex-col gap-1 text-right sm:col-span-3">
-                <span className="text-xs font-medium text-[#4560a3]">نام پوشه</span>
-                <input
-                  type="text"
-                  value={folderInput}
-                  onChange={(e) => setFolderInput(e.target.value)}
-                  placeholder="موضوعات"
-                  className="h-10 rounded-lg border border-[#cddaf2] bg-[#f8faff] px-3 text-right text-sm text-[#16388f] placeholder:text-[#8699c6] focus:border-[#16388f] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#16388f]/20"
-                />
-              </label>
-
-              <div className="flex items-end sm:col-span-2">
-                <button
-                  type="submit"
-                  disabled={loadingGithubList}
-                  className="inline-flex h-10 w-full cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-lg bg-[#16388f] px-3 text-sm font-semibold text-white transition-colors hover:bg-[#1e48b3] disabled:cursor-not-allowed disabled:opacity-60"
-                >
-                  {loadingGithubList ? (
-                    <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-                  ) : (
-                    <RefreshCw className="h-4 w-4" aria-hidden="true" />
-                  )}
-                  <span>لیست</span>
-                </button>
-              </div>
-            </form>
-
-            {activeError && (
-              <p className="mt-4 rounded-lg border border-[#fecaca] bg-[#fef2f2] px-3.5 py-2.5 text-sm text-[#991b1b]">
-                {activeError}
-              </p>
-            )}
-
-            {!activeError && drawerNotice && githubFiles.length > 0 && (
-              <p className="mt-4 rounded-lg border border-[#bbf7d0] bg-[#f0fdf4] px-3.5 py-2.5 text-sm text-[#166534]">
-                {drawerNotice}
-              </p>
-            )}
-
-            {!activeError && emptyFolderNotice && (
-              <p className="mt-4 rounded-lg border border-[#e5d292] bg-[#fffbeb] px-3.5 py-2.5 text-sm text-[#854d0e]">
-                {emptyFolderNotice}
-              </p>
-            )}
-
-            {loadingGithubList && githubFiles.length === 0 && (
-              <div className="mt-5 flex items-center justify-center gap-2 py-4 text-sm text-[#4560a3]">
-                <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-                <span>در حال دریافت خودکار فهرست از GitHub...</span>
-              </div>
-            )}
-
-            {githubFiles.length > 0 && (
-              <div className="mt-5">
-                <div className="mb-2.5 flex items-center justify-between text-xs text-[#546ba3]">
-                  <span>
-                    {toPersianDigits(githubFiles.length)} فایل آماده دریافت
+            <div className="flex-1 min-h-0 overflow-y-auto p-4">
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  void loadFilesList();
+                }}
+                className="grid grid-cols-1 gap-2.5 sm:grid-cols-12"
+              >
+                <label className="flex flex-col gap-0.5 text-right sm:col-span-5">
+                  <span className="text-[11px] font-medium text-[#4560a3]">
+                    مخزن (user/repo)
                   </span>
-                  {githubListSource && (
-                    <span dir="ltr">
-                      {githubListSource === 'api' ? 'GitHub API' : 'version.json'}
-                    </span>
-                  )}
+                  <input
+                    ref={repoInputRef}
+                    type="text"
+                    dir="ltr"
+                    value={repoInput}
+                    onChange={(e) => setRepoInput(e.target.value)}
+                    placeholder="Cordonn/Ansah"
+                    className="h-9 rounded-lg border border-[#cddaf2] bg-[#f8faff] px-2.5 text-left text-xs text-[#16388f] placeholder:text-[#8699c6] focus:border-[#16388f] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#16388f]/20"
+                  />
+                </label>
+
+                <label className="flex flex-col gap-0.5 text-right sm:col-span-2">
+                  <span className="text-[11px] font-medium text-[#4560a3]">شاخه</span>
+                  <input
+                    type="text"
+                    dir="ltr"
+                    value={branchInput}
+                    onChange={(e) => setBranchInput(e.target.value)}
+                    placeholder="main"
+                    className="h-9 rounded-lg border border-[#cddaf2] bg-[#f8faff] px-2.5 text-left text-xs text-[#16388f] placeholder:text-[#8699c6] focus:border-[#16388f] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#16388f]/20"
+                  />
+                </label>
+
+                <label className="flex flex-col gap-0.5 text-right sm:col-span-3">
+                  <span className="text-[11px] font-medium text-[#4560a3]">
+                    نام پوشه
+                  </span>
+                  <input
+                    type="text"
+                    value={folderInput}
+                    onChange={(e) => setFolderInput(e.target.value)}
+                    placeholder="موضوعات"
+                    className="h-9 rounded-lg border border-[#cddaf2] bg-[#f8faff] px-2.5 text-right text-xs text-[#16388f] placeholder:text-[#8699c6] focus:border-[#16388f] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#16388f]/20"
+                  />
+                </label>
+
+                <div className="flex items-end sm:col-span-2">
+                  <button
+                    type="submit"
+                    disabled={loadingGithubList}
+                    className="inline-flex h-9 w-full cursor-pointer items-center justify-center gap-1 whitespace-nowrap rounded-lg bg-[#16388f] px-3 text-xs font-semibold text-white transition-colors hover:bg-[#1e48b3] disabled:cursor-not-allowed disabled:opacity-60"
+                  >
+                    {loadingGithubList ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                    ) : (
+                      <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+                    )}
+                    <span>لیست</span>
+                  </button>
                 </div>
+              </form>
 
-                <ul className="divide-y divide-[#e6edf9] rounded-xl border border-[#dbe4f5] bg-[#f8faff]">
-                  {githubFiles.map((file) => {
-                    const alreadyPulled = topics.some(
-                      (t) => t.sourceFile === file.name
-                    );
-                    const isPulling = pullingFile === file.name;
+              {activeError && (
+                <p className="mt-3 rounded-lg border border-[#fecaca] bg-[#fef2f2] px-3 py-2 text-xs text-[#991b1b]">
+                  {activeError}
+                </p>
+              )}
 
-                    return (
-                      <li
-                        key={file.name}
-                        className="flex flex-wrap items-center justify-between gap-3 px-4 py-3"
-                      >
-                        <div className="min-w-0 flex-1 text-right">
-                          <span className="font-arabic text-lg font-bold text-[#16388f]">
-                            {file.name.replace(/\.json$/i, '')}
-                          </span>
-                          <span
-                            dir="ltr"
-                            className="mr-2 text-xs text-[#647bb3]"
-                          >
-                            {file.name}
-                          </span>
-                        </div>
+              {!activeError && drawerNotice && githubFiles.length > 0 && (
+                <p className="mt-3 rounded-lg border border-[#bbf7d0] bg-[#f0fdf4] px-3 py-2 text-xs text-[#166534]">
+                  {drawerNotice}
+                </p>
+              )}
 
-                        <button
-                          type="button"
-                          onClick={() => void handlePullFile(file)}
-                          disabled={Boolean(pullingFile)}
-                          className={`inline-flex min-h-[36px] shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg px-4 py-1.5 text-sm font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${
-                            alreadyPulled
-                              ? 'border border-[#16388f]/35 bg-white text-[#16388f] hover:bg-[#edf2fc]'
-                              : 'bg-[#16388f] text-white hover:bg-[#1e48b3]'
-                          }`}
+              {!activeError && emptyFolderNotice && (
+                <p className="mt-3 rounded-lg border border-[#e5d292] bg-[#fffbeb] px-3 py-2 text-xs text-[#854d0e]">
+                  {emptyFolderNotice}
+                </p>
+              )}
+
+              {loadingGithubList && githubFiles.length === 0 && (
+                <div className="mt-4 flex items-center justify-center gap-2 py-3 text-xs text-[#4560a3]">
+                  <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                  <span>در حال دریافت فهرست از GitHub...</span>
+                </div>
+              )}
+
+              {githubFiles.length > 0 && (
+                <div className="mt-3.5">
+                  <div className="mb-1.5 flex items-center justify-between text-[11px] text-[#546ba3]">
+                    <span>
+                      {toPersianDigits(githubFiles.length)} فایل آماده دریافت
+                    </span>
+                    {githubListSource && (
+                      <span dir="ltr">
+                        {githubListSource === 'api' ? 'GitHub API' : 'version.json'}
+                      </span>
+                    )}
+                  </div>
+
+                  <ul className="divide-y divide-[#e6edf9] rounded-xl border border-[#dbe4f5] bg-[#f8faff]">
+                    {githubFiles.map((file) => {
+                      const alreadyPulled = topics.some(
+                        (t) => t.sourceFile === file.name
+                      );
+                      const isPulling = pullingFile === file.name;
+
+                      return (
+                        <li
+                          key={file.name}
+                          className="flex flex-wrap items-center justify-between gap-2 px-3 py-2"
                         >
-                          {isPulling ? (
-                            <Loader2
-                              className="h-3.5 w-3.5 animate-spin"
-                              aria-hidden="true"
-                            />
-                          ) : alreadyPulled ? (
-                            <Check className="h-3.5 w-3.5" aria-hidden="true" />
-                          ) : (
-                            <Download className="h-3.5 w-3.5" aria-hidden="true" />
-                          )}
-                          <span>{alreadyPulled ? 'بکش (به‌روز)' : 'بکش'}</span>
-                        </button>
-                      </li>
-                    );
-                  })}
-                </ul>
-              </div>
-            )}
-          </section>
-        )}
+                          <div className="min-w-0 flex-1 text-right">
+                            <span className="font-arabic text-base font-bold text-[#16388f]">
+                              {formatTitleFromFileName(file.name) || file.name}
+                            </span>
+                            <span
+                              dir="ltr"
+                              className="mr-2 text-[11px] text-[#647bb3]"
+                            >
+                              {file.name}
+                            </span>
+                          </div>
 
-        {/* پنل نشانک‌ها: تفکیک بر اساس موضوع + همه به ترتیب اضافه شدن */}
-        {showBookmarks && (
+                          <button
+                            type="button"
+                            onClick={() => void handlePullFile(file)}
+                            disabled={Boolean(pullingFile)}
+                            className={`inline-flex h-8 shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-lg px-3 text-xs font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${
+                              alreadyPulled
+                                ? 'border border-[#16388f]/35 bg-white text-[#16388f] hover:bg-[#edf2fc]'
+                                : 'bg-[#16388f] text-white hover:bg-[#1e48b3]'
+                            }`}
+                          >
+                            {isPulling ? (
+                              <Loader2
+                                className="h-3 w-3 animate-spin"
+                                aria-hidden="true"
+                              />
+                            ) : alreadyPulled ? (
+                              <Check className="h-3 w-3" aria-hidden="true" />
+                            ) : (
+                              <Download className="h-3 w-3" aria-hidden="true" />
+                            )}
+                            <span>{alreadyPulled ? 'به‌روز' : 'بکش'}</span>
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </div>
+              )}
+            </div>
+          </section>
+        </div>
+      )}
+
+      {/* پنجره نشانک‌ها (مودال بدون ایجاد اسکرول در صفحه) */}
+      {showBookmarks && (
+        <div
+          className="fixed inset-0 z-40 flex items-center justify-center bg-[#08153d]/60 p-3 backdrop-blur-[2px]"
+          onClick={() => setShowBookmarks(false)}
+        >
           <section
+            role="dialog"
+            aria-modal="true"
             aria-label="فهرست نشانک‌های ذخیره‌شده"
-            className="mb-8 rounded-2xl bg-white p-5 text-[#16388f] shadow-xl shadow-[#08153d]/30 sm:p-6"
+            onClick={(e) => e.stopPropagation()}
+            className="flex max-h-[84dvh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl bg-white text-[#16388f] shadow-2xl shadow-[#08153d]/45"
           >
-            <div className="mb-4 flex flex-wrap items-center justify-between gap-3 border-b border-[#dbe4f5] pb-3.5">
-              <div className="flex flex-wrap items-center gap-4">
-                <h2 className="flex items-center gap-2 text-lg font-bold text-[#16388f]">
+            <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[#dbe4f5] px-4 py-3">
+              <div className="flex flex-wrap items-center gap-2.5">
+                <h2 className="flex items-center gap-1.5 text-sm font-bold text-[#16388f] sm:text-base">
                   <Bookmark
-                    className="h-5 w-5 fill-[#d97706] text-[#b45309]"
+                    className="h-4 w-4 fill-[#d97706] text-[#b45309]"
                     aria-hidden="true"
                   />
-                  <span>نشانک‌های ذخیره‌شده</span>
+                  <span>نشانک‌ها</span>
                 </h2>
 
                 {resolvedBookmarks.length > 0 && (
                   <div
                     role="tablist"
                     aria-label="نحوه نمایش نشانک‌ها"
-                    className="inline-flex items-center gap-1 rounded-lg bg-[#eef3fc] p-1"
+                    className="inline-flex items-center gap-1 rounded-lg bg-[#eef3fc] p-0.5"
                   >
                     <button
                       type="button"
                       role="tab"
                       aria-selected={bookmarkTab === 'grouped'}
                       onClick={() => setBookmarkTab('grouped')}
-                      className={`cursor-pointer whitespace-nowrap rounded-md px-3 py-1 text-xs font-medium transition-colors ${
+                      className={`cursor-pointer whitespace-nowrap rounded-md px-2.5 py-1 text-[11px] font-medium transition-colors ${
                         bookmarkTab === 'grouped'
                           ? 'bg-white text-[#16388f] shadow-xs'
                           : 'text-[#4560a3] hover:text-[#16388f]'
@@ -458,7 +544,7 @@ export function TopicMenu({
                       role="tab"
                       aria-selected={bookmarkTab === 'chronological'}
                       onClick={() => setBookmarkTab('chronological')}
-                      className={`cursor-pointer whitespace-nowrap rounded-md px-3 py-1 text-xs font-medium transition-colors ${
+                      className={`cursor-pointer whitespace-nowrap rounded-md px-2.5 py-1 text-[11px] font-medium transition-colors ${
                         bookmarkTab === 'chronological'
                           ? 'bg-white text-[#16388f] shadow-xs'
                           : 'text-[#4560a3] hover:text-[#16388f]'
@@ -474,275 +560,132 @@ export function TopicMenu({
                 type="button"
                 onClick={() => setShowBookmarks(false)}
                 aria-label="بستن فهرست نشانک‌ها"
-                className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg border border-[#dbe4f5] text-[#4560a3] transition-colors hover:bg-[#f2f6fd] hover:text-[#16388f]"
+                className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg border border-[#dbe4f5] text-[#4560a3] transition-colors hover:bg-[#f2f6fd] hover:text-[#16388f]"
               >
                 <X className="h-4 w-4" aria-hidden="true" />
               </button>
             </div>
 
-            {resolvedBookmarks.length === 0 ? (
-              <p className="py-6 text-center text-sm text-[#546ba3]">
-                هنوز جمله‌ای نشانک‌گذاری نکرده‌اید. در صفحه مطالعه، روی علامت نشانک در بالای صفحه کلیک کنید.
-              </p>
-            ) : bookmarkTab === 'grouped' ? (
-              <div className="space-y-6">
-                {groupedByTopic.map(({ topic, items }) => (
-                  <div key={topic.id}>
-                    <div className="mb-2.5 flex items-center gap-2 text-sm">
-                      <span className="font-arabic text-lg font-bold text-[#16388f]">
-                        {topic.titleAr}
-                      </span>
-                      {topic.titleFa && (
-                        <>
-                          <span className="text-[#9cb1de]" aria-hidden="true">
-                            ·
-                          </span>
-                          <span className="font-medium text-[#4560a3]">
-                            {topic.titleFa}
-                          </span>
-                        </>
-                      )}
-                      <span className="text-xs text-[#647bb3] tabular-nums">
-                        ({toPersianDigits(items.length)})
-                      </span>
-                    </div>
-
-                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                      {items.map((item) => (
-                        <div
-                          key={`${item.topicId}-${item.sentenceIndex}`}
-                          className="flex items-start justify-between gap-3 rounded-xl border border-[#dbe4f5] bg-[#f8faff] p-3.5 transition-colors hover:border-[#adc2eb]"
-                        >
-                          <button
-                            type="button"
-                            onClick={() =>
-                              onSelectTopic(item.topic, item.sentenceIndex)
-                            }
-                            className="min-w-0 flex-1 cursor-pointer text-right focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#16388f]"
-                          >
-                            <div className="mb-1 text-xs text-[#546ba3] tabular-nums">
-                              جمله {toPersianDigits(item.sentenceIndex + 1)}
-                            </div>
-                            <p
-                              lang="ar"
-                              className="font-arabic truncate text-xl font-bold leading-relaxed text-[#16388f]"
-                            >
-                              {item.sentence.text}
-                            </p>
-                            {item.sentence.translation && (
-                              <p className="mt-0.5 truncate text-xs text-[#991b1b]">
-                                {item.sentence.translation}
-                              </p>
-                            )}
-                          </button>
-
-                          <button
-                            type="button"
-                            onClick={() =>
-                              onRemoveBookmark(item.topicId, item.sentenceIndex)
-                            }
-                            aria-label="حذف نشانک"
-                            title="حذف نشانک"
-                            className="inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg text-[#647bb3] transition-colors hover:bg-red-50 hover:text-[#b91c1c]"
-                          >
-                            <Trash2 className="h-4 w-4" aria-hidden="true" />
-                          </button>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            ) : (
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                {resolvedBookmarks.map((item, orderIdx) => (
-                  <div
-                    key={`${item.topicId}-${item.sentenceIndex}`}
-                    className="flex items-start justify-between gap-3 rounded-xl border border-[#dbe4f5] bg-[#f8faff] p-3.5 transition-colors hover:border-[#adc2eb]"
-                  >
-                    <button
-                      type="button"
-                      onClick={() =>
-                        onSelectTopic(item.topic, item.sentenceIndex)
-                      }
-                      className="min-w-0 flex-1 cursor-pointer text-right focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#16388f]"
-                    >
-                      <div className="mb-1 flex items-center gap-2 text-xs text-[#546ba3] tabular-nums">
-                        <span className="font-semibold text-[#16388f]">
-                          {toPersianDigits(orderIdx + 1)}.
+            <div className="flex-1 min-h-0 overflow-y-auto p-4">
+              {resolvedBookmarks.length === 0 ? (
+                <p className="py-6 text-center text-xs text-[#546ba3]">
+                  هنوز جمله‌ای نشانک‌گذاری نکرده‌اید.
+                </p>
+              ) : bookmarkTab === 'grouped' ? (
+                <div className="space-y-4">
+                  {groupedByTopic.map(({ topic, items }) => (
+                    <div key={topic.id}>
+                      <div className="mb-1.5 flex flex-wrap items-center gap-1.5 text-xs">
+                        <span className="font-arabic text-base font-bold text-[#16388f]">
+                          {topic.title}
                         </span>
-                        <span className="font-semibold text-[#16388f]">
-                          {item.topic.titleAr}
+                        <span className="text-[11px] text-[#647bb3] tabular-nums">
+                          ({toPersianDigits(items.length)})
                         </span>
-                        <span aria-hidden="true">·</span>
-                        <span>جمله {toPersianDigits(item.sentenceIndex + 1)}</span>
                       </div>
-                      <p
-                        lang="ar"
-                        className="font-arabic truncate text-xl font-bold leading-relaxed text-[#16388f]"
-                      >
-                        {item.sentence.text}
-                      </p>
-                      {item.sentence.translation && (
-                        <p className="mt-0.5 truncate text-xs text-[#991b1b]">
-                          {item.sentence.translation}
-                        </p>
-                      )}
-                    </button>
 
-                    <button
-                      type="button"
-                      onClick={() =>
-                        onRemoveBookmark(item.topicId, item.sentenceIndex)
-                      }
-                      aria-label="حذف نشانک"
-                      title="حذف نشانک"
-                      className="inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg text-[#647bb3] transition-colors hover:bg-red-50 hover:text-[#b91c1c]"
+                      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                        {items.map((item) => (
+                          <div
+                            key={`${item.topicId}-${item.sentenceIndex}`}
+                            className="flex items-start justify-between gap-2 rounded-xl border border-[#dbe4f5] bg-[#f8faff] p-2.5 transition-colors hover:border-[#adc2eb]"
+                          >
+                            <button
+                              type="button"
+                              onClick={() =>
+                                onSelectTopic(item.topic, item.sentenceIndex)
+                              }
+                              className="min-w-0 flex-1 cursor-pointer text-right focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#16388f]"
+                            >
+                              <div className="text-[10.5px] text-[#546ba3] tabular-nums">
+                                جمله {toPersianDigits(item.sentenceIndex + 1)}
+                              </div>
+                              <p
+                                lang="ar"
+                                className="font-arabic truncate text-lg font-bold leading-snug text-[#16388f]"
+                              >
+                                {item.sentence.arabic}
+                              </p>
+                              {item.sentence.meaning && (
+                                <p className="truncate text-[11px] text-[#991b1b]">
+                                  {item.sentence.meaning}
+                                </p>
+                              )}
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() =>
+                                onRemoveBookmark(item.topicId, item.sentenceIndex)
+                              }
+                              aria-label="حذف نشانک"
+                              title="حذف نشانک"
+                              className="inline-flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-lg text-[#647bb3] transition-colors hover:bg-red-50 hover:text-[#b91c1c]"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  {resolvedBookmarks.map((item, orderIdx) => (
+                    <div
+                      key={`${item.topicId}-${item.sentenceIndex}`}
+                      className="flex items-start justify-between gap-2 rounded-xl border border-[#dbe4f5] bg-[#f8faff] p-2.5 transition-colors hover:border-[#adc2eb]"
                     >
-                      <Trash2 className="h-4 w-4" aria-hidden="true" />
-                    </button>
-                  </div>
-                ))}
-              </div>
-            )}
-          </section>
-        )}
-
-        {/* فهرست موضوعات دریافت‌شده از GitHub */}
-        {topics.length === 0 ? (
-          <main className="mx-auto max-w-xl rounded-2xl border border-[#d8b44c]/40 bg-white/96 px-6 py-10 text-center text-[#16388f] shadow-xl shadow-[#08153d]/25">
-            <h2 className="text-xl font-bold text-[#16388f]">
-              هنوز موضوعی دریافت نشده است
-            </h2>
-            <p className="mt-3 text-sm leading-8 text-[#4560a3]">
-              فهرست فایل‌های JSON به‌صورت خودکار از مخزن{' '}
-              <span dir="ltr" className="font-semibold text-[#16388f]">
-                {githubConfig.repo}
-              </span>{' '}
-              (پوشه «{githubConfig.folder}») بررسی می‌شود. روی دکمه زیر بزنید و موضوع دلخواه را بکشید.
-            </p>
-            {githubListError && (
-              <p className="mt-3 rounded-lg border border-[#fecaca] bg-[#fef2f2] px-3.5 py-2 text-xs text-[#991b1b]">
-                {githubListError}
-              </p>
-            )}
-            <button
-              type="button"
-              onClick={() => {
-                setShowDrawer(true);
-                if (githubFiles.length === 0 && !loadingGithubList) {
-                  void loadFilesList();
-                }
-              }}
-              className="mt-6 inline-flex min-h-[42px] cursor-pointer items-center gap-2 whitespace-nowrap rounded-lg bg-[#16388f] px-5 py-2 text-sm font-semibold text-white transition-colors hover:bg-[#1e48b3]"
-            >
-              <ChevronDown className="h-4 w-4 shrink-0 text-[#f0d88b]" aria-hidden="true" />
-              <span>
-                {githubFiles.length > 0
-                  ? `مشاهده ${toPersianDigits(githubFiles.length)} موضوع آماده دریافت`
-                  : 'باز کردن منوی GitHub'}
-              </span>
-            </button>
-          </main>
-        ) : (
-          <main
-            aria-label="فهرست موضوعات"
-            className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4"
-          >
-            {topics.map((topic, index) => {
-              const hasData = topic.sentences.length > 0;
-              const savedIdx = hasData
-                ? Math.min(progress[topic.id] ?? 0, topic.sentences.length - 1)
-                : 0;
-              const topicBookmarkCount = bookmarks.filter(
-                (b) => b.topicId === topic.id
-              ).length;
-              const indexLabel = toPersianDigits(
-                String(index + 1).padStart(2, '0')
-              );
-
-              return (
-                <div
-                  key={topic.id}
-                  className="group relative flex min-h-[140px] w-full flex-col rounded-xl bg-white p-5 text-right text-[#16388f] shadow-md shadow-[#08153d]/25 transition-all duration-150 ease-out hover:-translate-y-0.5 hover:shadow-xl"
-                >
-                  <div className="flex w-full items-center justify-between gap-2">
-                    <span className="text-xs font-medium text-[#647bb3] tabular-nums">
-                      {indexLabel}
-                    </span>
-
-                    <div className="flex items-center gap-1.5">
-                      {topicBookmarkCount > 0 && (
-                        <span className="inline-flex items-center gap-1 text-xs font-medium text-[#b45309] tabular-nums">
-                          <Bookmark
-                            className="h-3.5 w-3.5 fill-[#d97706]"
-                            aria-hidden="true"
-                          />
-                          {toPersianDigits(topicBookmarkCount)}
-                        </span>
-                      )}
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onSelectTopic(item.topic, item.sentenceIndex)
+                        }
+                        className="min-w-0 flex-1 cursor-pointer text-right focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#16388f]"
+                      >
+                        <div className="flex items-center gap-1.5 text-[10.5px] text-[#546ba3] tabular-nums">
+                          <span className="font-semibold text-[#16388f]">
+                            {toPersianDigits(orderIdx + 1)}.
+                          </span>
+                          <span className="font-semibold text-[#16388f]">
+                            {item.topic.title}
+                          </span>
+                          <span aria-hidden="true">·</span>
+                          <span>جمله {toPersianDigits(item.sentenceIndex + 1)}</span>
+                        </div>
+                        <p
+                          lang="ar"
+                          className="font-arabic truncate text-lg font-bold leading-snug text-[#16388f]"
+                        >
+                          {item.sentence.arabic}
+                        </p>
+                        {item.sentence.meaning && (
+                          <p className="truncate text-[11px] text-[#991b1b]">
+                            {item.sentence.meaning}
+                          </p>
+                        )}
+                      </button>
 
                       <button
                         type="button"
-                        onClick={() => onDeleteTopic(topic.id)}
-                        aria-label={`حذف موضوع ${topic.titleAr}`}
-                        title="حذف موضوع"
-                        className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-md text-[#7e93c4] opacity-70 transition-colors hover:bg-red-50 hover:text-[#b91c1c] hover:opacity-100"
+                        onClick={() =>
+                          onRemoveBookmark(item.topicId, item.sentenceIndex)
+                        }
+                        aria-label="حذف نشانک"
+                        title="حذف نشانک"
+                        className="inline-flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-lg text-[#647bb3] transition-colors hover:bg-red-50 hover:text-[#b91c1c]"
                       >
                         <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                       </button>
                     </div>
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() => onSelectTopic(topic)}
-                    className="mt-1 flex flex-1 cursor-pointer flex-col text-right focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#16388f]"
-                  >
-                    <span className="font-arabic text-[1.8rem] font-bold leading-relaxed text-[#16388f]">
-                      {topic.titleAr}
-                    </span>
-
-                    {topic.titleFa && (
-                      <span className="mt-0.5 text-sm font-medium text-[#4560a3]">
-                        {topic.titleFa}
-                      </span>
-                    )}
-
-                    <span className="mt-auto pt-3 text-xs text-[#647bb3] tabular-nums">
-                      {hasData
-                        ? savedIdx > 0
-                          ? `ادامه از جمله ${toPersianDigits(savedIdx + 1)} از ${toPersianDigits(topic.sentences.length)}`
-                          : `${toPersianDigits(topic.sentences.length)} جمله آموزشی`
-                        : 'بدون جمله'}
-                    </span>
-                  </button>
+                  ))}
                 </div>
-              );
-            })}
-          </main>
-        )}
-
-        <footer className="mt-10 flex flex-col items-center justify-center gap-3 border-t border-[#d8b44c]/25 pt-6 text-center">
-          <button
-            type="button"
-            onClick={onDownloadStandalone}
-            className="inline-flex min-h-[44px] cursor-pointer items-center gap-2 whitespace-nowrap rounded-lg border border-[#d8b44c]/40 bg-white/10 px-5 py-2.5 text-sm font-medium text-white transition-colors duration-150 hover:border-[#d8b44c]/70 hover:bg-white/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d8b44c]/70"
-          >
-            <Download className="h-4 w-4 shrink-0 text-[#f0d88b]" aria-hidden="true" />
-            <span>دانلود فایل تک‌صفحه‌ای index.html برای GitHub Pages</span>
-          </button>
-          <p className="text-xs text-white/70">
-            بدون موضوع ثابت؛ همه فایل‌ها از پوشه «{githubConfig.folder}» مخزن{' '}
-            <span dir="ltr">{githubConfig.repo}</span> خوانده و در مرورگر ذخیره می‌شوند.
-          </p>
-        </footer>
-      </div>
-
-      {/* نقاشی خانه‌های قدیمی عربی و نخل‌های زرشکی با دورخط طلایی در پایین صفحه */}
-      <div className="relative z-10 mt-auto w-full">
-        <ArabicBottomMural />
-      </div>
+              )}
+            </div>
+          </section>
+        </div>
+      )}
     </div>
   );
 }

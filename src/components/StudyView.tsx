@@ -7,7 +7,13 @@ import {
   ChevronsLeft,
   ChevronsRight,
 } from 'lucide-react';
-import { TopicItem, stripDiacritics, toPersianDigits } from '../data/topics';
+import {
+  ARROW_MISSING_TEXT,
+  DEFAULT_ARROW_META,
+  TopicItem,
+  stripDiacritics,
+  toPersianDigits,
+} from '../data/topics';
 import {
   CalloutSpec,
   Rect,
@@ -203,30 +209,36 @@ export function StudyView({
       bottom: Math.max(rowDomRect.bottom - stageRect.top, wordRect.bottom),
     };
 
+    const arrowB = activeWord.arrows?.b;
+    const arrowR = activeWord.arrows?.r;
+    const arrowG = activeWord.arrows?.g;
+
     const specs: Record<CalloutSpec['key'], CalloutSpec> = {
       blue: {
         key: 'blue',
-        color: '#1d4ed8',
-        textColor: '#1e40af',
-        subColor: '#1d4ed8',
-        primaryText: activeWord.morphology || '—',
+        color: DEFAULT_ARROW_META.b.color,
+        textColor: DEFAULT_ARROW_META.b.textColor,
+        subColor: DEFAULT_ARROW_META.b.subColor,
+        primaryText: arrowB?.label || DEFAULT_ARROW_META.b.label,
+        secondaryText: arrowB?.value || ARROW_MISSING_TEXT,
         delayMs: 0,
       },
       green: {
         key: 'green',
-        color: '#15803d',
-        textColor: '#166534',
-        subColor: '#15803d',
-        primaryText: activeWord.role,
-        secondaryText: activeWord.syntax,
+        color: DEFAULT_ARROW_META.g.color,
+        textColor: DEFAULT_ARROW_META.g.textColor,
+        subColor: DEFAULT_ARROW_META.g.subColor,
+        primaryText: arrowG?.label || DEFAULT_ARROW_META.g.label,
+        secondaryText: arrowG?.value || ARROW_MISSING_TEXT,
         delayMs: 110,
       },
       red: {
         key: 'red',
-        color: '#b91c1c',
-        textColor: '#991b1b',
-        subColor: '#b91c1c',
-        primaryText: activeWord.meaning || '—',
+        color: DEFAULT_ARROW_META.r.color,
+        textColor: DEFAULT_ARROW_META.r.textColor,
+        subColor: DEFAULT_ARROW_META.r.subColor,
+        primaryText: arrowR?.label || DEFAULT_ARROW_META.r.label,
+        secondaryText: arrowR?.value || ARROW_MISSING_TEXT,
         delayMs: 220,
       },
     };
@@ -327,8 +339,13 @@ export function StudyView({
 
           <div className="flex min-w-0 items-center justify-center gap-2 text-center">
             <span className="font-arabic truncate text-lg font-bold text-[#16388f] sm:text-xl">
-              {topic.titleAr}
+              {topic.title}
             </span>
+            {topic.level && (
+              <span className="shrink-0 text-xs font-medium text-[#647bb3]">
+                {topic.level}
+              </span>
+            )}
             {total > 0 && (
               <>
                 <span className="text-[#c1d0ed]" aria-hidden="true">
@@ -348,14 +365,14 @@ export function StudyView({
             aria-pressed={bookmarked}
             aria-label={bookmarked ? 'حذف از نشانک‌ها' : 'افزودن به نشانک‌ها'}
             title={bookmarked ? 'حذف از نشانک‌ها' : 'نشانک‌گذاری'}
-            className={`inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-md border transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#16388f] disabled:cursor-not-allowed disabled:opacity-40 ${
+            className={`inline-flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-md border transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#16388f] disabled:cursor-not-allowed disabled:opacity-40 ${
               bookmarked
                 ? 'border-[#d97706]/50 bg-[#fffbeb] text-[#b45309] hover:bg-[#fef3c7]'
                 : 'border-[#dbe4f5] bg-white text-[#4560a3] hover:bg-[#f2f6fd] hover:text-[#16388f]'
             }`}
           >
             <Bookmark
-              className={`h-4 w-4 ${bookmarked ? 'fill-[#d97706]' : ''}`}
+              className={`h-3.5 w-3.5 ${bookmarked ? 'fill-[#d97706]' : ''}`}
               aria-hidden="true"
             />
           </button>
@@ -379,33 +396,39 @@ export function StudyView({
                   ref={(el) => {
                     measureRefs.current.blue = el;
                   }}
-                  className="inline-flex flex-col gap-0.5 text-right"
+                  className="inline-flex flex-col gap-0 text-right"
                 >
                   <span data-role="primary" className="font-bold">
-                    {activeWord.morphology || '—'}
+                    {activeWord.arrows?.b?.label || DEFAULT_ARROW_META.b.label}
+                  </span>
+                  <span data-role="sub">
+                    {activeWord.arrows?.b?.value || ARROW_MISSING_TEXT}
                   </span>
                 </div>
                 <div
                   ref={(el) => {
                     measureRefs.current.green = el;
                   }}
-                  className="inline-flex flex-col gap-0.5 text-right"
+                  className="inline-flex flex-col gap-0 text-right"
                 >
                   <span data-role="primary" className="font-bold">
-                    {activeWord.role}
+                    {activeWord.arrows?.g?.label || DEFAULT_ARROW_META.g.label}
                   </span>
-                  {activeWord.syntax && (
-                    <span data-role="sub">{activeWord.syntax}</span>
-                  )}
+                  <span data-role="sub">
+                    {activeWord.arrows?.g?.value || ARROW_MISSING_TEXT}
+                  </span>
                 </div>
                 <div
                   ref={(el) => {
                     measureRefs.current.red = el;
                   }}
-                  className="inline-flex flex-col gap-0.5 text-right"
+                  className="inline-flex flex-col gap-0 text-right"
                 >
                   <span data-role="primary" className="font-bold">
-                    {activeWord.meaning || '—'}
+                    {activeWord.arrows?.r?.label || DEFAULT_ARROW_META.r.label}
+                  </span>
+                  <span data-role="sub">
+                    {activeWord.arrows?.r?.value || ARROW_MISSING_TEXT}
                   </span>
                 </div>
               </div>
@@ -468,7 +491,7 @@ export function StudyView({
                   {callouts.map((c) => (
                     <div
                       key={c.key}
-                      className="callout-enter absolute flex flex-col gap-0.5"
+                      className="callout-enter absolute flex flex-col gap-0"
                       style={{
                         top: c.rect.top,
                         left: c.rect.left,
@@ -512,24 +535,24 @@ export function StudyView({
               </>
             )}
 
-            {/* جمله عربی با فضای آزاد اطراف (بدون برش حرکات و گوشه‌ها) */}
-            <div className="relative z-30 flex w-full justify-center overflow-visible py-3 sm:py-4">
+            {/* جمله عربی فشرده و روزنامه‌ای با حاشیه امن عمودی برای حرکات */}
+            <div className="relative z-30 flex w-full justify-center overflow-visible py-2 sm:py-3">
               <div
                 ref={rowRef}
                 role="group"
                 aria-label="کلمات جمله عربی"
-                className="inline-flex flex-nowrap items-center justify-center whitespace-nowrap px-2"
+                className="inline-flex flex-nowrap items-center justify-center whitespace-nowrap px-1"
                 style={{ fontSize: '54px' }}
               >
                 {currentSentence.words.map((item, idx) => {
                   const isSelected = selectedWordIdx === idx;
                   const displayWord = isSelected
-                    ? item.word
-                    : stripDiacritics(item.word);
+                    ? item.text
+                    : stripDiacritics(item.text);
 
                   return (
                     <button
-                      key={`${idx}-${item.word}`}
+                      key={`${idx}-${item.text}`}
                       ref={(el) => {
                         wordRefs.current[idx] = el;
                       }}
@@ -537,7 +560,7 @@ export function StudyView({
                       lang="ar"
                       aria-pressed={isSelected}
                       onClick={() => handleWordClick(idx)}
-                      className={`font-arabic cursor-pointer whitespace-nowrap rounded-lg px-[0.24em] py-[0.2em] font-bold leading-[2] transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#16388f] ${
+                      className={`font-arabic cursor-pointer whitespace-nowrap rounded-md px-[0.11em] py-[0.12em] font-semibold leading-[1.85] transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#16388f] ${
                         isSelected
                           ? 'bg-[#eef3fc] text-[#16388f] ring-1 ring-[#16388f]/30'
                           : 'text-[#16388f] hover:bg-[#f2f6fd]'
@@ -552,15 +575,22 @@ export function StudyView({
           </main>
 
           {/* نوار پایین ثابت: اولین، قبلی، معنا، بعدی، آخرین */}
-          <footer className="shrink-0 border-t border-[#dbe4f5] bg-[#f8faff] px-3 py-2.5 sm:px-6 sm:py-3">
-            <div className="mx-auto flex max-w-5xl flex-col items-center gap-2.5">
+          <footer className="shrink-0 border-t border-[#dbe4f5] bg-[#f8faff] px-3 py-2 sm:px-5 sm:py-2.5">
+            <div className="mx-auto flex max-w-5xl flex-col items-center gap-1.5">
               {showMeaning && (
-                <p className="callout-enter px-2 text-center text-sm font-semibold leading-relaxed text-[#991b1b] sm:text-base md:text-lg">
-                  {currentSentence.translation}
-                </p>
+                <div className="callout-enter space-y-0.5 px-2 text-center">
+                  <p className="text-sm font-semibold leading-snug text-[#991b1b] sm:text-base">
+                    {currentSentence.meaning}
+                  </p>
+                  {currentSentence.note?.trim() && (
+                    <p className="text-[11px] font-normal leading-snug text-[#4f72b8] sm:text-xs">
+                      {currentSentence.note.trim()}
+                    </p>
+                  )}
+                </div>
               )}
 
-              <div className="flex w-full items-center justify-center gap-2 sm:gap-4">
+              <div className="flex w-full items-center justify-center gap-1.5 sm:gap-3">
                 <button
                   type="button"
                   onClick={goFirst}

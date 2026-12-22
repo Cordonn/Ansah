@@ -1,34 +1,78 @@
-export interface WordAnalysis {
-  /** کلمه عربی با اعراب کامل */
-  word: string;
-  /** نقش دستوری در عربی و معادل فارسی */
-  role: string;
-  /** وضعیت نحوی و اعراب */
-  syntax?: string;
-  /** ساختار صرفی کلمه */
-  morphology?: string;
-  /** معنی دقیق فارسی همین کلمه (اختیاری) */
-  meaning?: string;
+export type ArrowKey = 'b' | 'r' | 'g';
+
+export interface ArrowEntry {
+  /** برچسب فلش (پیش‌فرض: نحو برای b، صرف برای r، معنی برای g) */
+  label: string;
+  /** مقدار نمایشی داخل فلش */
+  value: string;
+}
+
+export interface WordArrows {
+  /** آبی -> نحو */
+  b: ArrowEntry;
+  /** قرمز -> صرف */
+  r: ArrowEntry;
+  /** سبز -> معنی */
+  g: ArrowEntry;
+}
+
+export interface WordItem {
+  /** متن کلمه عربی (بدون رنگ خاص) */
+  text: string;
+  /** اطلاعات سه‌فلش تحلیلی کلمه */
+  arrows: WordArrows;
+}
+
+export const ARROW_MISSING_TEXT = 'ثبت نشده';
+
+/**
+ * نگاشت قطعی فلش‌ها و رنگ آن‌ها:
+ * - b -> آبی (blue) -> نحو
+ * - r -> قرمز (red) -> صرف
+ * - g -> سبز (green) -> معنی
+ */
+export const DEFAULT_ARROW_META: Record<
+  ArrowKey,
+  { label: string; color: string; textColor: string; subColor: string }
+> = {
+  b: { label: 'نحو', color: '#1d4ed8', textColor: '#1e40af', subColor: '#1d4ed8' },
+  r: { label: 'صرف', color: '#b91c1c', textColor: '#991b1b', subColor: '#b91c1c' },
+  g: { label: 'معنی', color: '#15803d', textColor: '#166534', subColor: '#15803d' },
+};
+
+export function makeEmptyArrows(): WordArrows {
+  return {
+    b: { label: DEFAULT_ARROW_META.b.label, value: '' },
+    r: { label: DEFAULT_ARROW_META.r.label, value: '' },
+    g: { label: DEFAULT_ARROW_META.g.label, value: '' },
+  };
 }
 
 export interface SentenceItem {
-  /** جمله عربی با اعراب کامل */
-  text: string;
-  /** ترجمه روان فارسی */
-  translation: string;
-  /** تحلیل کلمه‌به‌کلمه به ترتیب از راست به چپ */
-  words: WordAnalysis[];
+  /** شناسه جمله */
+  id: string | number;
+  /** متن جمله عربی */
+  arabic: string;
+  /** معنی فارسی جمله */
+  meaning: string;
+  /** یادداشت اختیاری */
+  note?: string;
+  /** کلمات جداشده از جمله به همراه سه فلش تحلیلی (b/r/g) */
+  words: WordItem[];
 }
 
 export interface TopicItem {
+  /** شناسه داخلی موضوع (بر پایه نام فایل) */
   id: string;
-  /** عنوان موضوع به عربی */
-  titleAr: string;
-  /** معادل فارسی موضوع */
-  titleFa: string;
+  /** عنوان اصلی موضوع (مشتق‌شده از نام فایل در صورت وجود) */
+  title: string;
+  /** عنوان درون فایل JSON (فقط به‌عنوان نمایش ثانویه در صورت تفاوت با نام فایل) */
+  jsonTitle?: string;
+  /** سطح موضوع (اختیاری) */
+  level?: string;
   /** نام فایل منبع در GitHub (در صورت دریافت از مخزن) */
   sourceFile?: string;
-  /** آرایه جملات این موضوع */
+  /** آرایه غیرخالی جملات این موضوع */
   sentences: SentenceItem[];
 }
 
@@ -64,6 +108,18 @@ export function stripDiacritics(text: string): string {
  */
 export function toPersianDigits(value: number | string): string {
   return String(value).replace(/\d/g, (digit) => '۰۱۲۳۴۵۶۷۸۹'[Number(digit)]);
+}
+
+/**
+ * ساخت عنوان خوانا از نام فایل JSON:
+ * حذف پسوند .json، تبدیل خط‌تیره و آندرلاین به فاصله و پاکسازی فاصله‌های اضافی.
+ */
+export function formatTitleFromFileName(fileName: string): string {
+  return String(fileName || '')
+    .replace(/\.json$/i, '')
+    .replace(/[-_]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
 }
 
 /**

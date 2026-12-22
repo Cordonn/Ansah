@@ -1,9 +1,14 @@
 import {
+  ArrowEntry,
+  DEFAULT_ARROW_META,
   GitHubConfig,
   GitHubTopicFile,
   SentenceItem,
   TopicItem,
-  WordAnalysis,
+  WordItem,
+  formatTitleFromFileName,
+  makeEmptyArrows,
+  toPersianDigits,
 } from '../data/topics';
 
 export const DEFAULT_GITHUB_CONFIG: GitHubConfig = {
@@ -190,94 +195,185 @@ export async function fetchGitHubTopicList(
   );
 }
 
-function normalizeWords(rawWords: unknown, fallbackText: string): WordAnalysis[] {
-  if (Array.isArray(rawWords) && rawWords.length > 0) {
-    return rawWords
-      .filter((w): w is Record<string, unknown> => Boolean(w) && typeof w === 'object')
-      .map((w) => ({
-        word: String(w.word ?? '').trim(),
-        role: String(w.role ?? '').trim() || '—',
-        syntax: typeof w.syntax === 'string' && w.syntax.trim() ? w.syntax.trim() : undefined,
-        morphology:
-          typeof w.morphology === 'string' && w.morphology.trim()
-            ? w.morphology.trim()
-            : undefined,
-        meaning:
-          typeof w.meaning === 'string' && w.meaning.trim()
-            ? w.meaning.trim()
-            : undefined,
-      }))
-      .filter((w) => w.word.length > 0);
+function normalizeArrowEntry(
+  rawEntry: unknown,
+  defaultLabel: string
+): ArrowEntry {
+  if (!rawEntry || typeof rawEntry !== 'object' || Array.isArray(rawEntry)) {
+    return { label: defaultLabel, value: '' };
+  }
+  const entry = rawEntry as Record<string, unknown>;
+  const label =
+    typeof entry.label === 'string' && entry.label.trim()
+      ? entry.label.trim()
+      : defaultLabel;
+  const value =
+    typeof entry.value === 'string' && entry.value.trim()
+      ? entry.value.trim()
+      : '';
+  return { label, value };
+}
+
+function normalizeWordItem(rawWord: unknown): WordItem | null {
+  if (typeof rawWord === 'string') {
+    const text = rawWord.trim();
+    return text ? { text, arrows: makeEmptyArrows() } : null;
+  }
+  if (!rawWord || typeof rawWord !== 'object' || Array.isArray(rawWord)) {
+    return null;
   }
 
-  return fallbackText
+  const w = rawWord as Record<string, unknown>;
+  const text =
+    typeof w.text === 'string' && w.text.trim()
+      ? w.text.trim()
+      : typeof w.word === 'string' && w.word.trim()
+        ? w.word.trim()
+        : '';
+  if (!text) return null;
+
+  const rawArrows =
+    w.arrows && typeof w.arrows === 'object' && !Array.isArray(w.arrows)
+      ? (w.arrows as Record<string, unknown>)
+      : null;
+
+  if (rawArrows) {
+    return {
+      text,
+      arrows: {
+        b: normalizeArrowEntry(rawArrows.b, DEFAULT_ARROW_META.b.label),
+        r: normalizeArrowEntry(rawArrows.r, DEFAULT_ARROW_META.r.label),
+        g: normalizeArrowEntry(rawArrows.g, DEFAULT_ARROW_META.g.label),
+      },
+    };
+  }
+
+  // مدیریت فایل JSON قدیمی بدون arrows (بدون کرش)
+  const legacySyntax =
+    typeof w.syntax === 'string' && w.syntax.trim()
+      ? w.syntax.trim()
+      : typeof w.role === 'string' && w.role.trim() && w.role.trim() !== '—'
+        ? w.role.trim()
+        : '';
+  const legacyMorphology =
+    typeof w.morphology === 'string' && w.morphology.trim()
+      ? w.morphology.trim()
+      : '';
+  const legacyMeaning =
+    typeof w.meaning === 'string' && w.meaning.trim() ? w.meaning.trim() : '';
+
+  return {
+    text,
+    arrows: {
+      b: { label: DEFAULT_ARROW_META.b.label, value: legacySyntax },
+      r: { label: DEFAULT_ARROW_META.r.label, value: legacyMorphology },
+      g: { label: DEFAULT_ARROW_META.g.label, value: legacyMeaning },
+    },
+  };
+}
+
+export function normalizeWordsFromSentence(
+  rawWords: unknown,
+  arabic: string
+): WordItem[] {
+  if (Array.isArray(rawWords) && rawWords.length > 0) {
+    const parsed = rawWords
+      .map((item) => normalizeWordItem(item))
+      .filter((item): item is WordItem => item !== null);
+    if (parsed.length > 0) return parsed;
+  }
+
+  return arabic
     .trim()
     .split(/\s+/)
     .filter(Boolean)
-    .map((word) => ({ word, role: '—' }));
+    .map((text) => ({ text, arrows: makeEmptyArrows() }));
 }
 
-function normalizeSingleTopic(
-  raw: unknown,
-  fileName: string,
-  indexSuffix = 0
-): TopicItem | null {
-  if (!raw || typeof raw !== 'object') return null;
+function normalizeSingleTopic(raw: unknown, fileName: string): TopicItem {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    throw new Error(`فایل «${fileName}»: ساختار JSON باید یک آبجکت معتبر باشد.`);
+  }
+
   const obj = raw as Record<string, unknown>;
   const rawSentences = obj.sentences;
-  if (!Array.isArray(rawSentences)) return null;
 
-  const baseName = fileName.replace(/\.json$/i, '').trim();
-  const titleAr = String(obj.titleAr ?? obj.title ?? baseName).trim() || baseName;
-  const titleFa = String(obj.titleFa ?? obj.subtitle ?? '').trim();
+  // فقط نبودن یا خالی بودن آرایه sentences خطا محسوب می‌شود
+  if (!Array.isArray(rawSentences) || rawSentences.length === 0) {
+    throw new Error(`فایل «${fileName}»: فیلد sentences باید یک آرایه غیرخالی باشد.`);
+  }
 
-  const sentences: SentenceItem[] = rawSentences
-    .filter((s): s is Record<string, unknown> => Boolean(s) && typeof s === 'object')
-    .map((s) => {
-      const text = String(s.text ?? s.arabic ?? '').trim();
-      const translation = String(s.translation ?? s.meaning ?? s.fa ?? '').trim();
-      return {
-        text,
-        translation,
-        words: normalizeWords(s.words, text),
-      };
-    })
-    .filter((s) => s.text.length > 0 && s.words.length > 0);
+  const sentences: SentenceItem[] = rawSentences.map((entry, idx) => {
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
+      throw new Error(
+        `فایل «${fileName}»: جمله ${toPersianDigits(idx + 1)} ساختار آبجکت معتبر ندارد.`
+      );
+    }
 
-  if (sentences.length === 0) return null;
+    const s = entry as Record<string, unknown>;
+    const arabic = typeof s.arabic === 'string' ? s.arabic.trim() : '';
+    if (!arabic) {
+      throw new Error(
+        `فایل «${fileName}»: فیلد arabic در جمله ${toPersianDigits(idx + 1)} خالی است.`
+      );
+    }
 
-  const rawId = obj.id !== undefined && obj.id !== null ? String(obj.id).trim() : '';
-  const id =
-    rawId && indexSuffix === 0
-      ? `gh:${rawId}`
-      : indexSuffix > 0
-        ? `file:${fileName}:${indexSuffix}`
-        : `file:${fileName}`;
+    const meaning = typeof s.meaning === 'string' ? s.meaning.trim() : '';
+    if (!meaning) {
+      throw new Error(
+        `فایل «${fileName}»: فیلد meaning در جمله ${toPersianDigits(idx + 1)} خالی است.`
+      );
+    }
 
+    const id: string | number =
+      typeof s.id === 'number' && Number.isFinite(s.id)
+        ? s.id
+        : typeof s.id === 'string' && s.id.trim()
+          ? s.id.trim()
+          : idx + 1;
+
+    const note =
+      typeof s.note === 'string' && s.note.trim() ? s.note.trim() : undefined;
+
+    return {
+      id,
+      arabic,
+      meaning,
+      ...(note ? { note } : {}),
+      words: normalizeWordsFromSentence(s.words, arabic),
+    };
+  });
+
+  const fileTitle = formatTitleFromFileName(fileName);
+  const rawJsonTitle = typeof obj.title === 'string' ? obj.title.trim() : '';
+  const title = fileTitle || rawJsonTitle || fileName.trim();
+  const jsonTitle =
+    rawJsonTitle && rawJsonTitle !== title ? rawJsonTitle : undefined;
+  const level =
+    typeof obj.level === 'string' && obj.level.trim()
+      ? obj.level.trim()
+      : undefined;
+
+  // فیلدهای اضافی روی آبجکت موضوع نیز نادیده گرفته می‌شوند
   return {
-    id,
-    titleAr,
-    titleFa,
+    id: `file:${fileName}`,
+    title,
+    ...(jsonTitle ? { jsonTitle } : {}),
+    ...(level ? { level } : {}),
     sourceFile: fileName,
     sentences,
   };
 }
 
+/**
+ * خواندن و اعتبارسنجی JSON پوشه «موضوعات» بر اساس قالب ثابت:
+ * - title (رشته)
+ * - level (رشته، اختیاری)
+ * - sentences (آرایه غیرخالی از { id, arabic, meaning, note? })
+ * فقط نبودن/خالی بودن sentences یا خالی بودن arabic/meaning خطا می‌دهد و فیلدهای اضافی نادیده گرفته می‌شوند.
+ */
 export function normalizeTopicsFromJson(data: unknown, fileName: string): TopicItem[] {
-  if (Array.isArray(data)) {
-    return data
-      .map((item, idx) => normalizeSingleTopic(item, fileName, idx))
-      .filter((t): t is TopicItem => t !== null);
-  }
-  if (data && typeof data === 'object') {
-    const obj = data as Record<string, unknown>;
-    if (Array.isArray(obj.topics)) {
-      return normalizeTopicsFromJson(obj.topics, fileName);
-    }
-    const single = normalizeSingleTopic(data, fileName, 0);
-    return single ? [single] : [];
-  }
-  return [];
+  return [normalizeSingleTopic(data, fileName)];
 }
 
 /**
@@ -293,24 +389,36 @@ export async function fetchGitHubTopicFile(
   const urls = file.downloadUrl ? [rawUrl, encodeURI(file.downloadUrl)] : [rawUrl];
 
   let lastStatus = 0;
+  let sawParseError = false;
   for (const url of urls) {
     try {
       const res = await fetch(url, { cache: 'no-store' });
       lastStatus = res.status;
       if (!res.ok) continue;
-      const json = await res.json();
-      const topics = normalizeTopicsFromJson(json, file.name);
-      if (topics.length === 0) {
-        throw new Error(`ساختار فایل «${file.name}» فاقد جملات معتبر است.`);
+
+      let json: unknown;
+      try {
+        json = await res.json();
+      } catch {
+        sawParseError = true;
+        throw new Error(`فایل «${file.name}» JSON معتبر نیست.`);
       }
-      return topics;
+
+      return normalizeTopicsFromJson(json, file.name);
     } catch (err) {
-      if (err instanceof Error && err.message.includes('فاقد جملات')) {
+      if (
+        err instanceof Error &&
+        (err.message.startsWith(`فایل «${file.name}»:`) ||
+          err.message.includes('JSON معتبر نیست'))
+      ) {
         throw err;
       }
     }
   }
 
+  if (sawParseError) {
+    throw new Error(`فایل «${file.name}» JSON معتبر نیست.`);
+  }
   if (lastStatus === 404) {
     throw new Error(`فایل «${file.name}» در مسیر «${norm.folder}» پیدا نشد (404).`);
   }

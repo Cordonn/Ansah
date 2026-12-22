@@ -7,11 +7,7 @@
  * - بدون برش حرکات و گوشه‌های کلمات عربی هنگام کلیک
  * - چیدمان عادلانه و احرازشده بدون برخورد با ترتیب آبی ← سبز ← قرمز
  */
-const ANSAH_FAVICON_DATA_URI =
-  'data:image/svg+xml;utf8,' +
-  encodeURIComponent(
-    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><rect width="512" height="512" rx="108" fill="#0d1e4a"/><rect x="26" y="26" width="460" height="460" rx="86" fill="none" stroke="#d8b44c" stroke-width="2" stroke-opacity="0.35"/><g stroke="#d8b44c" stroke-width="5.5" stroke-linejoin="round" stroke-linecap="round" fill="#8f1637"><path d="M 232 426 Q 240 342 246 270 Q 250 225 256 198 L 266 198 Q 266 232 270 278 Q 276 346 286 426 Z"/><path d="M 244 260 L 268 256" fill="none" stroke-width="3.2"/><path d="M 242 292 L 271 287" fill="none" stroke-width="3.2"/><path d="M 239 326 L 275 320" fill="none" stroke-width="3.2"/><path d="M 237 360 L 279 354" fill="none" stroke-width="3.2"/><path d="M 234 394 L 283 388" fill="none" stroke-width="3.2"/><path d="M 262 196 Q 320 156 410 198 Q 350 188 266 210 Z"/><path d="M 262 194 Q 312 114 398 118 Q 344 142 268 202 Z"/><path d="M 260 192 Q 288 102 342 74 Q 312 122 266 198 Z"/><path d="M 264 202 Q 332 192 384 256 Q 328 224 266 212 Z"/><path d="M 254 196 Q 196 156 106 198 Q 166 188 250 210 Z"/><path d="M 254 194 Q 204 114 118 118 Q 172 142 248 202 Z"/><path d="M 256 192 Q 228 102 174 74 Q 204 122 250 198 Z"/><path d="M 252 202 Q 184 192 132 256 Q 188 224 250 212 Z"/><path d="M 258 192 Q 242 122 258 68 Q 274 122 258 192 Z"/></g></svg>'
-  );
+import ansahThumbDataUri from '../assets/images/ansah-icon-thumb.jpg?inline';
 
 export function buildStandaloneHtml(): string {
   return `<!doctype html>
@@ -22,12 +18,12 @@ export function buildStandaloneHtml(): string {
   <title>انسه — آموزش زبان عربی</title>
   <meta name="application-name" content="انسه" />
   <meta name="apple-mobile-web-app-title" content="انسه" />
-  <meta name="theme-color" content="#0d1e4a" />
-  <link rel="icon" type="image/svg+xml" href="${ANSAH_FAVICON_DATA_URI}" />
-  <link rel="apple-touch-icon" href="${ANSAH_FAVICON_DATA_URI}" />
+  <meta name="theme-color" content="#5b0f1b" />
+  <link rel="icon" type="image/jpeg" href="${ansahThumbDataUri}" />
+  <link rel="apple-touch-icon" href="${ansahThumbDataUri}" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Amiri:wght@400;700&family=Noto+Naskh+Arabic:wght@400;600;700&family=Vazirmatn:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Naskh+Arabic:wght@400;500;600;700&family=Vazirmatn:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <style>
     :root {
       --lapis-bg: #10245c;
@@ -47,6 +43,8 @@ export function buildStandaloneHtml(): string {
       --red: #b91c1c;
       --red-dark: #991b1b;
       --amber: #b45309;
+      --font-arabic-default: "Noto Naskh Arabic", "Traditional Arabic", "Times New Roman", serif;
+      --font-arabic-active: var(--font-arabic-default);
     }
 
     * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -60,7 +58,7 @@ export function buildStandaloneHtml(): string {
       -webkit-font-smoothing: antialiased;
     }
 
-    .font-arabic { font-family: "Amiri", "Noto Naskh Arabic", "Traditional Arabic", serif; }
+    .font-arabic { font-family: var(--font-arabic-active); }
 
     /* صفحه اصلی */
     .menu-view {
@@ -86,29 +84,50 @@ export function buildStandaloneHtml(): string {
     }
     .bottom-mural svg { display: block; width: 100%; height: clamp(145px, 18vw, 215px); }
 
-    .menu-container { position: relative; z-index: 10; flex: 1; width: 100%; max-width: 1140px; margin: 0 auto; padding: 34px 20px 18px; }
-    .menu-header { text-align: center; color: #ffffff; margin-bottom: 30px; }
-    .top-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 10px; margin-bottom: 22px; }
+    .menu-container { position: relative; z-index: 10; flex: 1; width: 100%; max-width: 1140px; margin: 0 auto; padding: 20px 16px 12px; }
+    .menu-header { text-align: center; color: #ffffff; margin-bottom: 18px; }
+    .top-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px; margin-bottom: 14px; }
 
     .btn-top-action {
-      display: inline-flex; align-items: center; gap: 7px; min-height: 42px; padding: 8px 16px; border-radius: 9px;
+      display: inline-flex; align-items: center; gap: 5px; height: 36px; padding: 0 12px; border-radius: 8px;
       border: 1px solid rgba(216, 180, 76, 0.45); background: rgba(255, 255, 255, 0.12);
-      color: #ffffff; font-family: inherit; font-size: 0.88rem; font-weight: 600; cursor: pointer;
+      color: #ffffff; font-family: inherit; font-size: 0.8rem; font-weight: 600; cursor: pointer; white-space: nowrap;
     }
     .btn-top-action:hover { background: rgba(255, 255, 255, 0.2); border-color: rgba(216, 180, 76, 0.75); }
     .chevron-rot { transition: transform 180ms ease; display: inline-flex; color: #f0d88b; }
     .btn-top-action.open .chevron-rot { transform: rotate(180deg); }
-    .gh-badge-count { color: #f0d88b; font-size: 0.78rem; font-weight: 500; font-variant-numeric: tabular-nums; }
+    .gh-badge-count { color: #f0d88b; font-size: 0.74rem; font-weight: 500; font-variant-numeric: tabular-nums; }
 
-    .brand-icon-wrap { display: flex; justify-content: center; margin-bottom: 12px; }
+    .font-popover-wrap { position: relative; display: inline-flex; }
+    .font-popover {
+      position: fixed; left: 12px; right: 12px; top: 56px; margin: 0 auto; max-width: 272px; z-index: 80;
+      background: #ffffff; color: var(--lapis-ink); border: 1px solid #cddaf2; border-radius: 12px;
+      padding: 12px; text-align: right; box-shadow: 0 16px 32px rgba(8, 21, 61, 0.25);
+    }
+    .font-pop-head { display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid #e6edf9; padding-bottom: 6px; margin-bottom: 8px; font-size: 0.78rem; font-weight: 700; }
+    .font-pop-close { border: 0; background: transparent; color: var(--ink-soft); cursor: pointer; font-size: 0.85rem; padding: 2px 5px; border-radius: 5px; }
+    .font-pop-close:hover { background: #f2f6fd; color: var(--lapis-ink); }
+    .font-pop-active { font-size: 0.72rem; color: var(--ink-muted); margin-bottom: 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .font-pop-actions { display: flex; flex-direction: column; gap: 6px; }
+    .font-pop-btn {
+      height: 32px; width: 100%; border-radius: 8px; font-family: inherit; font-size: 0.76rem; font-weight: 600; cursor: pointer;
+    }
+    .font-pop-upload { border: 0; background: var(--lapis-ink); color: #ffffff; }
+    .font-pop-upload:hover { background: var(--lapis-ink-hover); }
+    .font-pop-reset { border: 1px solid #cddaf2; background: var(--surface-subtle); color: var(--lapis-ink); }
+    .font-pop-reset:hover:not(:disabled) { background: #eef3fc; }
+    .font-pop-reset:disabled { opacity: 0.45; cursor: not-allowed; }
+    .font-pop-err { margin-top: 8px; border-radius: 6px; background: #fef2f2; border: 1px solid #fecaca; color: var(--red-dark); padding: 6px 8px; font-size: 0.7rem; line-height: 1.4; }
+
+    .brand-icon-wrap { display: flex; justify-content: center; margin-bottom: 6px; }
     .brand-icon {
-      width: 84px; height: 84px; border-radius: 20px; border: 1px solid rgba(216, 180, 76, 0.65);
-      box-shadow: 0 12px 26px rgba(8, 21, 61, 0.45); overflow: hidden; display: block;
+      width: 58px; height: 58px; border-radius: 14px; border: 1px solid rgba(216, 180, 76, 0.65);
+      box-shadow: 0 8px 18px rgba(8, 21, 61, 0.4); overflow: hidden; display: block;
     }
 
-    .menu-title { font-size: clamp(2.1rem, 4vw, 3rem); font-weight: 700; margin-bottom: 6px; line-height: 1.25; }
-    .menu-meta { color: rgba(255, 255, 255, 0.8); font-size: 0.86rem; font-variant-numeric: tabular-nums; display: flex; justify-content: center; align-items: center; gap: 8px; }
-    .menu-repo-tag { color: #f0d88b; font-size: 0.78rem; direction: ltr; }
+    .menu-title { font-size: clamp(1.8rem, 3.5vw, 2.3rem); font-weight: 700; margin-bottom: 2px; line-height: 1.2; }
+    .menu-meta { color: rgba(255, 255, 255, 0.75); font-size: 0.78rem; font-variant-numeric: tabular-nums; display: flex; justify-content: center; align-items: center; gap: 6px; }
+    .menu-repo-tag { color: #f0d88b; font-size: 0.74rem; direction: ltr; }
 
     .panel-card {
       background: #ffffff; color: var(--lapis-ink); border-radius: 16px; padding: 20px 22px; margin-bottom: 28px;
@@ -194,30 +213,23 @@ export function buildStandaloneHtml(): string {
       border: 1px solid rgba(216, 180, 76, 0.42); border-radius: 16px; padding: 36px 24px; text-align: center; box-shadow: 0 18px 34px rgba(8, 21, 61, 0.25);
     }
 
-    .topics-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
-    @media (max-width: 1024px) { .topics-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
-    @media (max-width: 720px) { .topics-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-    @media (max-width: 480px) { .topics-grid { grid-template-columns: 1fr; } }
+    .topics-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }
+    @media (max-width: 1024px) { .topics-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+    @media (max-width: 720px) { .topics-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+    @media (max-width: 480px) { .topics-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 
     .topic-card {
-      background: var(--surface); border-radius: 14px; padding: 18px 20px; display: flex; flex-direction: column; min-height: 140px;
-      color: var(--lapis-ink); box-shadow: 0 6px 18px rgba(8, 21, 61, 0.2); transition: transform 160ms ease, box-shadow 160ms ease;
+      background: var(--surface); border-radius: 9px; padding: 10px 12px; display: flex; align-items: center; justify-content: space-between; gap: 4px;
+      color: var(--lapis-ink); box-shadow: 0 3px 10px rgba(8, 21, 61, 0.16); transition: transform 140ms ease, box-shadow 140ms ease;
     }
-    .topic-card:hover { transform: translateY(-2px); box-shadow: 0 14px 28px rgba(8, 21, 61, 0.28); }
-    .topic-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
-    .topic-index { font-size: 0.78rem; color: var(--ink-soft); font-variant-numeric: tabular-nums; }
-    .topic-top-right { display: flex; align-items: center; gap: 6px; }
-    .topic-bm-count { font-size: 0.76rem; font-weight: 600; color: var(--amber); font-variant-numeric: tabular-nums; }
-    .topic-del { border: 0; background: transparent; color: #7e93c4; cursor: pointer; padding: 4px 6px; border-radius: 6px; font-size: 0.8rem; }
+    .topic-card:hover { transform: translateY(-1px); box-shadow: 0 8px 18px rgba(8, 21, 61, 0.24); }
+    .topic-del { border: 0; background: transparent; color: #8699c6; cursor: pointer; padding: 2px 5px; border-radius: 5px; font-size: 0.78rem; flex-shrink: 0; }
     .topic-del:hover { background: #fee2e2; color: var(--red); }
 
     .topic-open {
-      flex: 1; display: flex; flex-direction: column; border: 0; background: transparent; text-align: right;
-      cursor: pointer; font-family: inherit; color: inherit; margin-top: 4px;
+      flex: 1; min-width: 0; border: 0; background: transparent; text-align: right; cursor: pointer; font-family: inherit; color: inherit;
+      font-size: 1.05rem; font-weight: 700; line-height: 1.35; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
     }
-    .topic-ar { font-size: 1.8rem; font-weight: 700; color: var(--lapis-ink); line-height: 1.65; }
-    .topic-fa { font-size: 0.92rem; color: var(--ink-muted); font-weight: 500; margin-top: 2px; }
-    .topic-meta { margin-top: auto; padding-top: 10px; font-size: 0.78rem; color: var(--ink-soft); font-variant-numeric: tabular-nums; }
 
     /* صفحه مطالعه بدون اسکرول */
     .study-view {
@@ -231,60 +243,67 @@ export function buildStandaloneHtml(): string {
       width: 28px; height: 28px; flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center;
       border-radius: 6px; border: 1px solid var(--border); background: #ffffff; color: var(--ink-muted); cursor: pointer; font-size: 0.85rem;
     }
+    .btn-study-font {
+      height: 28px; padding: 0 8px; flex-shrink: 0; display: inline-flex; align-items: center; gap: 4px;
+      border-radius: 6px; border: 1px solid var(--border); background: #ffffff; color: var(--ink-muted);
+      font-family: inherit; font-size: 0.72rem; font-weight: 600; cursor: pointer; white-space: nowrap;
+    }
+    .btn-study-font:hover { background: #f2f6fd; color: var(--lapis-ink); }
+    .study-top-right { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
     .btn-bookmark {
-      width: 32px; height: 32px; flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center;
-      border-radius: 7px; border: 1px solid var(--border); background: #ffffff; color: var(--ink-muted); cursor: pointer;
+      width: 28px; height: 28px; flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center;
+      border-radius: 6px; border: 1px solid var(--border); background: #ffffff; color: var(--ink-muted); cursor: pointer;
     }
     .btn-back-mini:hover, .btn-bookmark:hover { background: #f2f6fd; color: var(--lapis-ink); }
     .btn-bookmark.active { border-color: rgba(217, 119, 6, 0.5); background: #fffbeb; color: var(--amber); }
 
-    .study-heading { display: flex; align-items: center; gap: 8px; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .study-heading .ar { font-size: 1.35rem; font-weight: 700; color: var(--lapis-ink); }
-    .study-heading .counter { font-size: 0.78rem; font-weight: 600; color: var(--ink-muted); font-variant-numeric: tabular-nums; }
+    .study-heading { display: flex; align-items: center; gap: 6px; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .study-heading .ar { font-size: 1.2rem; font-weight: 700; color: var(--lapis-ink); }
+    .study-heading .counter { font-size: 0.74rem; font-weight: 600; color: var(--ink-muted); font-variant-numeric: tabular-nums; }
     .study-heading .sep { color: #c1d0ed; }
 
     .study-stage {
       position: relative; flex: 1; min-height: 0; width: 100%;
-      padding: 0 16px 26px; display: flex; flex-direction: column; justify-content: flex-end; overflow: hidden;
+      padding: 0 12px 22px; display: flex; flex-direction: column; justify-content: flex-end; overflow: hidden;
     }
 
     .elbow-svg { position: absolute; inset: 0; z-index: 10; pointer-events: none; }
     .labels-layer { position: absolute; inset: 0; z-index: 20; pointer-events: none; overflow: hidden; }
 
     .callout-item {
-      position: absolute; display: flex; flex-direction: column; gap: 2px;
+      position: absolute; display: flex; flex-direction: column; gap: 0;
       animation: calloutFade 280ms cubic-bezier(0.16, 1, 0.3, 1) both;
     }
-    .callout-primary { font-size: 0.86rem; font-weight: 700; line-height: 1.35; }
-    .callout-sub { font-size: 0.74rem; line-height: 1.3; }
+    .callout-primary { font-size: 0.84rem; font-weight: 700; line-height: 1.28; }
+    .callout-sub { font-size: 0.72rem; line-height: 1.25; }
 
-    /* فضای آزاد برای حرکات عربی (بدون برش گوشه‌ها) */
+    /* جمله عربی روزنامه‌ای فشرده با حاشیه امن عمودی برای حرکات */
     .sentence-outer {
       position: relative; z-index: 30; width: 100%; display: flex; justify-content: center;
-      overflow: visible; padding: 14px 4px;
+      overflow: visible; padding: 10px 4px;
     }
     .sentence-row {
       display: inline-flex; flex-wrap: nowrap; align-items: center; justify-content: center;
-      white-space: nowrap; padding: 0 8px; overflow: visible;
+      white-space: nowrap; padding: 0 4px; overflow: visible;
     }
 
     .word-btn {
-      border: 0; background: transparent; color: var(--lapis-ink); font-weight: 700;
-      font-size: inherit; line-height: 2; padding: 0.2em 0.24em; border-radius: 8px;
+      border: 0; background: transparent; color: var(--lapis-ink); font-weight: 600;
+      font-size: inherit; line-height: 1.85; padding: 0.12em 0.11em; border-radius: 6px;
       white-space: nowrap; cursor: pointer; transition: background-color 140ms ease;
     }
     .word-btn:hover { background: #f2f6fd; }
     .word-btn.selected { background: #eef3fc; box-shadow: inset 0 0 0 1px rgba(22, 56, 143, 0.3); }
 
     /* نوار پایین ثابت */
-    .study-bottom { flex-shrink: 0; border-top: 1px solid var(--border); background: var(--surface-subtle); padding: 10px 14px 12px; }
-    .study-bottom-inner { max-width: 1040px; margin: 0 auto; display: flex; flex-direction: column; align-items: center; gap: 10px; }
+    .study-bottom { flex-shrink: 0; border-top: 1px solid var(--border); background: var(--surface-subtle); padding: 8px 12px 10px; }
+    .study-bottom-inner { max-width: 1040px; margin: 0 auto; display: flex; flex-direction: column; align-items: center; gap: 6px; }
     .full-translation {
-      text-align: center; color: var(--red-dark); font-size: clamp(0.95rem, 2vw, 1.12rem);
-      font-weight: 600; line-height: 1.65; animation: calloutFade 240ms ease-out both;
+      text-align: center; color: var(--red-dark); font-size: clamp(0.9rem, 1.9vw, 1.05rem);
+      font-weight: 600; line-height: 1.4; animation: calloutFade 240ms ease-out both;
     }
 
-    .bottom-controls { width: 100%; display: flex; align-items: center; justify-content: center; gap: 10px; }
+    .bottom-controls { width: 100%; display: flex; align-items: center; justify-content: center; gap: 7px; }
     .btn-nav {
       display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-height: 36px; padding: 6px 14px;
       border-radius: 8px; border: 1px solid var(--border); background: #ffffff; color: var(--lapis-ink);
@@ -359,14 +378,32 @@ export function buildStandaloneHtml(): string {
           </button>
           <button id="btn-toggle-bm" type="button" class="btn-top-action" aria-expanded="false">
             <span aria-hidden="true" style="color:#f0d88b;">🔖</span>
-            <span id="bm-toggle-label">نشانک‌های من (۰)</span>
+            <span id="bm-toggle-label">نشانک‌ها (۰)</span>
+          </button>
+          <button id="btn-menu-font" type="button" class="btn-top-action" aria-expanded="false" aria-label="تنظیم فونت عربی">
+            <span aria-hidden="true" style="color:#f0d88b;">Aa</span>
+            <span>فونت</span>
           </button>
         </div>
 
+        <input id="custom-font-input" type="file" accept=".otf,.ttf" class="hidden" />
+        <div id="font-popover" class="font-popover hidden" role="dialog" aria-label="تنظیم فونت عربی">
+          <div class="font-pop-head">
+            <span>فونت متن عربی</span>
+            <button id="btn-font-close" type="button" class="font-pop-close" aria-label="بستن">✕</button>
+          </div>
+          <p id="font-pop-active" class="font-pop-active">فعال: پیش‌فرض (نسخ روزنامه‌ای)</p>
+          <div class="font-pop-actions">
+            <button id="btn-font-upload" type="button" class="font-pop-btn font-pop-upload">انتخاب فونت (.otf / .ttf)</button>
+            <button id="btn-font-reset" type="button" class="font-pop-btn font-pop-reset" disabled>حالت پیش‌فرض</button>
+          </div>
+          <p id="font-pop-err" class="font-pop-err hidden"></p>
+        </div>
+
         <div class="brand-icon-wrap">
-          <svg class="brand-icon" viewBox="0 0 512 512" aria-label="نشان انسه">
-            <rect width="512" height="512" fill="#0d1e4a" />
-            <rect x="24" y="24" width="464" height="464" rx="84" fill="none" stroke="#d8b44c" stroke-width="2" stroke-opacity="0.35" />
+          <svg class="brand-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="نشان انسه">
+            <rect width="512" height="512" rx="108" fill="#0d1e4a"/>
+            <rect x="26" y="26" width="460" height="460" rx="86" fill="none" stroke="#d8b44c" stroke-width="2" stroke-opacity="0.35"/>
             <g stroke="#d8b44c" stroke-width="5.5" stroke-linejoin="round" stroke-linecap="round" fill="#8f1637">
               <path d="M 232 426 Q 240 342 246 270 Q 250 225 256 198 L 266 198 Q 266 232 270 278 Q 276 346 286 426 Z"/>
               <path d="M 244 260 L 268 256" fill="none" stroke-width="3.2"/>
@@ -527,11 +564,14 @@ export function buildStandaloneHtml(): string {
           <span class="sep" aria-hidden="true">·</span>
           <span id="sentence-counter" class="counter"></span>
         </div>
-        <button id="btn-bookmark" type="button" class="btn-bookmark" aria-label="نشانک‌گذاری جمله" title="نشانک‌گذاری">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z" />
-          </svg>
-        </button>
+        <div class="study-top-right">
+          <button id="btn-study-font" type="button" class="btn-study-font" aria-expanded="false" aria-label="تنظیم فونت عربی">فونت</button>
+          <button id="btn-bookmark" type="button" class="btn-bookmark" aria-label="نشانک‌گذاری جمله" title="نشانک‌گذاری">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z" />
+            </svg>
+          </button>
+        </div>
       </div>
     </header>
 
@@ -545,7 +585,10 @@ export function buildStandaloneHtml(): string {
 
     <footer id="study-bottom" class="study-bottom">
       <div class="study-bottom-inner">
-        <p id="full-translation" class="full-translation hidden"></p>
+        <div id="meaning-box" class="hidden" style="text-align:center;">
+          <p id="full-translation" class="full-translation"></p>
+          <p id="sentence-note" class="hidden" style="margin-top:4px;font-size:0.74rem;font-weight:400;color:#4f72b8;line-height:1.55;"></p>
+        </div>
         <div class="bottom-controls">
           <button id="btn-first" type="button" class="btn-nav-icon" aria-label="اولین جمله" title="اولین جمله">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 17 5-5-5-5" /><path d="m13 17 5-5-5-5" /></svg>
@@ -698,57 +741,121 @@ export function buildStandaloneHtml(): string {
       throw new Error(errMsg || 'فهرست فایل‌های JSON در پوشه «' + folder + '» یافت نشد.');
     }
 
-    function normalizeTopicJson(data, fileName) {
-      const normOne = (raw, suffix) => {
-        if (!raw || typeof raw !== 'object' || !Array.isArray(raw.sentences)) return null;
-        const base = fileName.replace(/\\.json$/i, '').trim();
-        const titleAr = String(raw.titleAr || raw.title || base).trim() || base;
-        const titleFa = String(raw.titleFa || raw.subtitle || '').trim();
-        const sentences = raw.sentences.map((s) => {
-          if (!s || typeof s !== 'object') return null;
-          const text = String(s.text || s.arabic || '').trim();
-          const translation = String(s.translation || s.meaning || s.fa || '').trim();
-          let words = [];
-          if (Array.isArray(s.words) && s.words.length) {
-            words = s.words.map((w) => ({
-              word: String((w && w.word) || '').trim(),
-              role: String((w && w.role) || '').trim() || '—',
-              syntax: w && typeof w.syntax === 'string' ? w.syntax.trim() : '',
-              morphology: w && typeof w.morphology === 'string' ? w.morphology.trim() : '',
-              meaning: w && typeof w.meaning === 'string' ? w.meaning.trim() : ''
-            })).filter((w) => w.word);
-          } else {
-            words = text.split(/\\s+/).filter(Boolean).map((wd) => ({ word: wd, role: '—', syntax: '', morphology: '', meaning: '' }));
-          }
-          return text && words.length ? { text, translation, words } : null;
-        }).filter(Boolean);
-        if (!sentences.length) return null;
-        const rawId = raw.id !== undefined && raw.id !== null ? String(raw.id).trim() : '';
-        const id = rawId && suffix === 0 ? ('gh:' + rawId) : (suffix > 0 ? ('file:' + fileName + ':' + suffix) : ('file:' + fileName));
-        return { id, titleAr, titleFa, sourceFile: fileName, sentences };
+    const MISSING_TEXT = 'ثبت نشده';
+    const ARROW_META = {
+      b: { label: 'نحو', color: '#1d4ed8', text: '#1e40af' },
+      r: { label: 'صرف', color: '#b91c1c', text: '#991b1b' },
+      g: { label: 'معنی', color: '#15803d', text: '#166534' }
+    };
+    function emptyArrows() {
+      return {
+        b: { label: ARROW_META.b.label, value: '' },
+        r: { label: ARROW_META.r.label, value: '' },
+        g: { label: ARROW_META.g.label, value: '' }
       };
-      if (Array.isArray(data)) return data.map((it, idx) => normOne(it, idx)).filter(Boolean);
-      if (data && typeof data === 'object' && Array.isArray(data.topics)) return normalizeTopicJson(data.topics, fileName);
-      const one = normOne(data, 0);
-      return one ? [one] : [];
+    }
+    function normArrowEntry(raw, defLabel) {
+      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return { label: defLabel, value: '' };
+      return {
+        label: typeof raw.label === 'string' && raw.label.trim() ? raw.label.trim() : defLabel,
+        value: typeof raw.value === 'string' && raw.value.trim() ? raw.value.trim() : ''
+      };
+    }
+    function normWords(rawWords, arabic) {
+      if (Array.isArray(rawWords) && rawWords.length) {
+        const out = rawWords.map((w) => {
+          if (typeof w === 'string') { const t = w.trim(); return t ? { text: t, arrows: emptyArrows() } : null; }
+          if (!w || typeof w !== 'object' || Array.isArray(w)) return null;
+          const text = typeof w.text === 'string' && w.text.trim() ? w.text.trim() : (typeof w.word === 'string' && w.word.trim() ? w.word.trim() : '');
+          if (!text) return null;
+          if (w.arrows && typeof w.arrows === 'object' && !Array.isArray(w.arrows)) {
+            return {
+              text,
+              arrows: {
+                b: normArrowEntry(w.arrows.b, ARROW_META.b.label),
+                r: normArrowEntry(w.arrows.r, ARROW_META.r.label),
+                g: normArrowEntry(w.arrows.g, ARROW_META.g.label)
+              }
+            };
+          }
+          const syn = typeof w.syntax === 'string' && w.syntax.trim() ? w.syntax.trim() : (typeof w.role === 'string' && w.role.trim() && w.role.trim() !== '—' ? w.role.trim() : '');
+          const mor = typeof w.morphology === 'string' && w.morphology.trim() ? w.morphology.trim() : '';
+          const mng = typeof w.meaning === 'string' && w.meaning.trim() ? w.meaning.trim() : '';
+          return {
+            text,
+            arrows: {
+              b: { label: ARROW_META.b.label, value: syn },
+              r: { label: ARROW_META.r.label, value: mor },
+              g: { label: ARROW_META.g.label, value: mng }
+            }
+          };
+        }).filter(Boolean);
+        if (out.length) return out;
+      }
+      return arabic.split(/\\s+/).filter(Boolean).map((t) => ({ text: t, arrows: emptyArrows() }));
+    }
+
+    function formatTitleFromFileName(fileName) {
+      return String(fileName || '').replace(/\\.json$/i, '').replace(/[-_]+/g, ' ').replace(/\\s+/g, ' ').trim();
+    }
+
+    function normalizeTopicJson(data, fileName) {
+      if (!data || typeof data !== 'object' || Array.isArray(data)) {
+        throw new Error('فایل «' + fileName + '»: ساختار JSON باید یک آبجکت معتبر باشد.');
+      }
+      if (!Array.isArray(data.sentences) || !data.sentences.length) {
+        throw new Error('فایل «' + fileName + '»: فیلد sentences باید یک آرایه غیرخالی باشد.');
+      }
+      const sentences = data.sentences.map((s, idx) => {
+        if (!s || typeof s !== 'object' || Array.isArray(s)) {
+          throw new Error('فایل «' + fileName + '»: جمله ' + toFa(idx + 1) + ' ساختار آبجکت معتبر ندارد.');
+        }
+        const arabic = typeof s.arabic === 'string' ? s.arabic.trim() : '';
+        if (!arabic) {
+          throw new Error('فایل «' + fileName + '»: فیلد arabic در جمله ' + toFa(idx + 1) + ' خالی است.');
+        }
+        const meaning = typeof s.meaning === 'string' ? s.meaning.trim() : '';
+        if (!meaning) {
+          throw new Error('فایل «' + fileName + '»: فیلد meaning در جمله ' + toFa(idx + 1) + ' خالی است.');
+        }
+        const id = (typeof s.id === 'number' && Number.isFinite(s.id)) ? s.id : (typeof s.id === 'string' && s.id.trim() ? s.id.trim() : (idx + 1));
+        const note = typeof s.note === 'string' && s.note.trim() ? s.note.trim() : '';
+        const item = { id, arabic, meaning, words: normWords(s.words, arabic) };
+        if (note) item.note = note;
+        return item;
+      });
+      const fileTitle = formatTitleFromFileName(fileName);
+      const rawJsonTitle = typeof data.title === 'string' ? data.title.trim() : '';
+      const title = fileTitle || rawJsonTitle || String(fileName || '').trim();
+      const jsonTitle = rawJsonTitle && rawJsonTitle !== title ? rawJsonTitle : '';
+      const level = typeof data.level === 'string' && data.level.trim() ? data.level.trim() : '';
+      const topic = { id: 'file:' + fileName, title, sourceFile: fileName, sentences };
+      if (jsonTitle) topic.jsonTitle = jsonTitle;
+      if (level) topic.level = level;
+      return [topic];
     }
 
     async function fetchGhTopicFile(cfg, file) {
       const rawUrl = buildRawBase(cfg) + encodeURIComponent(file.name);
       const urls = file.downloadUrl ? [rawUrl, encodeURI(file.downloadUrl)] : [rawUrl];
       let lastStatus = 0;
+      let sawParseError = false;
       for (let i = 0; i < urls.length; i++) {
         try {
           const res = await fetch(urls[i], { cache: 'no-store' });
           lastStatus = res.status;
           if (!res.ok) continue;
-          const parsed = normalizeTopicJson(await res.json(), file.name);
-          if (!parsed.length) throw new Error('ساختار فایل «' + file.name + '» فاقد جملات معتبر است.');
-          return parsed;
+          let json;
+          try { json = await res.json(); } catch (pe) {
+            sawParseError = true;
+            throw new Error('فایل «' + file.name + '» JSON معتبر نیست.');
+          }
+          return normalizeTopicJson(json, file.name);
         } catch (err) {
-          if (err && err.message && err.message.indexOf('فاقد جملات') !== -1) throw err;
+          if (err && err.message && (err.message.indexOf('فایل «' + file.name + '»:') === 0 || err.message.indexOf('JSON معتبر نیست') !== -1)) throw err;
         }
       }
+      if (sawParseError) throw new Error('فایل «' + file.name + '» JSON معتبر نیست.');
       if (lastStatus === 404) throw new Error('فایل «' + file.name + '» پیدا نشد (404).');
       if (lastStatus === 403 || lastStatus === 429) throw new Error('سقف درخواست GitHub (Rate Limit) تکمیل شده است.');
       throw new Error('دریافت فایل «' + file.name + '» ناموفق بود.');
@@ -816,7 +923,9 @@ export function buildStandaloneHtml(): string {
     const elbowSvg = document.getElementById('elbow-svg');
     const labelsLayer = document.getElementById('labels-layer');
     const sentenceRow = document.getElementById('sentence-row');
+    const meaningBox = document.getElementById('meaning-box');
     const fullTranslation = document.getElementById('full-translation');
+    const sentenceNote = document.getElementById('sentence-note');
     const btnFirst = document.getElementById('btn-first');
     const btnPrev = document.getElementById('btn-prev');
     const btnMeaning = document.getElementById('btn-meaning');
@@ -859,7 +968,7 @@ export function buildStandaloneHtml(): string {
         const already = topics.some((t) => t.sourceFile === file.name);
         const li = document.createElement('li'); li.className = 'gh-item';
         const left = document.createElement('div');
-        const ar = document.createElement('span'); ar.className = 'gh-name-ar font-arabic'; ar.textContent = file.name.replace(/\\.json$/i, '');
+        const ar = document.createElement('span'); ar.className = 'gh-name-ar font-arabic'; ar.textContent = formatTitleFromFileName(file.name) || file.name;
         const fn = document.createElement('span'); fn.className = 'gh-name-file'; fn.textContent = file.name;
         left.appendChild(ar); left.appendChild(fn);
 
@@ -906,7 +1015,7 @@ export function buildStandaloneHtml(): string {
         const kept = topics.filter((t) => !ids.has(String(t.id)) && !(t.sourceFile && fns.has(t.sourceFile)));
         topics = incoming.concat(kept);
         saveTopics();
-        showGhMsg('', '«' + file.name.replace(/\\.json$/i, '') + '» دریافت شد و به بالای فهرست اضافه شد.');
+        showGhMsg('', '«' + (formatTitleFromFileName(file.name) || file.name) + '» دریافت شد و به بالای فهرست اضافه شد.');
         renderMenu();
       } catch (e) {
         showGhMsg((e && e.message) || 'دریافت فایل ناموفق بود.', '');
@@ -921,17 +1030,17 @@ export function buildStandaloneHtml(): string {
       const meta = document.createElement('div'); meta.className = 'bm-meta';
       if (showTopicMeta) {
         const n = document.createElement('strong'); n.textContent = toFa(orderNumber) + '. ';
-        const t = document.createElement('strong'); t.textContent = item.topic.titleAr;
+        const t = document.createElement('strong'); t.textContent = item.topic.title;
         const s = document.createTextNode(' · ');
         const i = document.createElement('span'); i.textContent = 'جمله ' + toFa(item.sentenceIndex + 1);
         meta.appendChild(n); meta.appendChild(t); meta.appendChild(s); meta.appendChild(i);
       } else {
         meta.textContent = 'جمله ' + toFa(item.sentenceIndex + 1);
       }
-      const ar = document.createElement('p'); ar.className = 'bm-ar font-arabic'; ar.textContent = item.sentence.text;
+      const ar = document.createElement('p'); ar.className = 'bm-ar font-arabic'; ar.textContent = item.sentence.arabic;
       open.appendChild(meta); open.appendChild(ar);
-      if (item.sentence.translation) {
-        const fa = document.createElement('p'); fa.className = 'bm-fa'; fa.textContent = item.sentence.translation;
+      if (item.sentence.meaning) {
+        const fa = document.createElement('p'); fa.className = 'bm-fa'; fa.textContent = item.sentence.meaning;
         open.appendChild(fa);
       }
       open.addEventListener('click', () => openTopic(item.topic, item.sentenceIndex));
@@ -949,7 +1058,7 @@ export function buildStandaloneHtml(): string {
         const sentence = topic && topic.sentences[b.sentenceIndex];
         return topic && sentence ? { topicId: b.topicId, sentenceIndex: b.sentenceIndex, topic, sentence } : null;
       }).filter(Boolean);
-      bmToggleLabel.textContent = 'نشانک‌های من (' + toFa(valid.length) + ')';
+      bmToggleLabel.textContent = 'نشانک‌ها (' + toFa(valid.length) + ')';
       bmTabs.classList.toggle('hidden', valid.length === 0);
       bmTabGrouped.classList.toggle('active', bookmarkTab === 'grouped');
       bmTabOrder.classList.toggle('active', bookmarkTab === 'chronological');
@@ -967,11 +1076,16 @@ export function buildStandaloneHtml(): string {
           if (!items.length) return;
           const group = document.createElement('div');
           const head = document.createElement('div'); head.className = 'bm-group-head';
-          const ar = document.createElement('span'); ar.className = 'bm-group-ar font-arabic'; ar.textContent = topic.titleAr;
+          const ar = document.createElement('span'); ar.className = 'bm-group-ar font-arabic'; ar.textContent = topic.title;
           head.appendChild(ar);
-          if (topic.titleFa) {
+          if (topic.jsonTitle) {
+            const sep0 = document.createElement('span'); sep0.style.color = '#9cb1de'; sep0.textContent = '·';
+            const subT = document.createElement('span'); subT.className = 'bm-group-fa'; subT.style.fontSize = '0.8rem'; subT.textContent = topic.jsonTitle;
+            head.appendChild(sep0); head.appendChild(subT);
+          }
+          if (topic.level) {
             const sep = document.createElement('span'); sep.style.color = '#9cb1de'; sep.textContent = '·';
-            const fa = document.createElement('span'); fa.className = 'bm-group-fa'; fa.textContent = topic.titleFa;
+            const fa = document.createElement('span'); fa.className = 'bm-group-fa'; fa.textContent = topic.level;
             head.appendChild(sep); head.appendChild(fa);
           }
           const cnt = document.createElement('span'); cnt.className = 'bm-group-count'; cnt.textContent = '(' + toFa(items.length) + ')';
@@ -989,24 +1103,20 @@ export function buildStandaloneHtml(): string {
     }
 
     function renderMenu() {
-      menuMeta.textContent = toFa(topics.length) + ' موضوع ذخیره‌شده';
+      menuMeta.textContent = toFa(topics.length) + ' موضوع';
       emptyTopics.classList.toggle('hidden', topics.length > 0);
       topicsGrid.classList.toggle('hidden', topics.length === 0);
       topicsGrid.innerHTML = '';
 
-      topics.forEach((topic, idx) => {
+      topics.forEach((topic) => {
         const count = (topic.sentences || []).length;
         const savedIdx = count > 0 ? Math.min(Math.max(0, Number(progressMap[topic.id]) || 0), count - 1) : 0;
-        const bmCount = bookmarks.filter((b) => String(b.topicId) === String(topic.id)).length;
 
         const card = document.createElement('div'); card.className = 'topic-card';
-        const top = document.createElement('div'); top.className = 'topic-top';
-        const num = document.createElement('span'); num.className = 'topic-index'; num.textContent = toFa(String(idx + 1).padStart(2, '0'));
-        const tr = document.createElement('div'); tr.className = 'topic-top-right';
-        if (bmCount > 0) {
-          const bm = document.createElement('span'); bm.className = 'topic-bm-count'; bm.textContent = '🔖 ' + toFa(bmCount);
-          tr.appendChild(bm);
-        }
+        const open = document.createElement('button'); open.type = 'button'; open.className = 'topic-open font-arabic';
+        open.textContent = topic.title;
+        open.addEventListener('click', () => openTopic(topic, savedIdx));
+
         const del = document.createElement('button'); del.type = 'button'; del.className = 'topic-del'; del.title = 'حذف موضوع'; del.textContent = '✕';
         del.addEventListener('click', () => {
           topics = topics.filter((t) => String(t.id) !== String(topic.id));
@@ -1016,21 +1126,8 @@ export function buildStandaloneHtml(): string {
           try { localStorage.setItem(PROG_KEY, JSON.stringify(progressMap)); } catch (e) {}
           renderMenu();
         });
-        tr.appendChild(del); top.appendChild(num); top.appendChild(tr);
 
-        const open = document.createElement('button'); open.type = 'button'; open.className = 'topic-open';
-        const ar = document.createElement('span'); ar.className = 'topic-ar font-arabic'; ar.textContent = topic.titleAr;
-        open.appendChild(ar);
-        if (topic.titleFa) {
-          const fa = document.createElement('span'); fa.className = 'topic-fa'; fa.textContent = topic.titleFa;
-          open.appendChild(fa);
-        }
-        const meta = document.createElement('span'); meta.className = 'topic-meta';
-        meta.textContent = count > 0 ? (savedIdx > 0 ? 'ادامه از جمله ' + toFa(savedIdx + 1) + ' از ' + toFa(count) : toFa(count) + ' جمله آموزشی') : 'بدون جمله';
-        open.appendChild(meta);
-        open.addEventListener('click', () => openTopic(topic, savedIdx));
-
-        card.appendChild(top); card.appendChild(open); topicsGrid.appendChild(card);
+        card.appendChild(open); card.appendChild(del); topicsGrid.appendChild(card);
       });
       renderBookmarksPanel();
     }
@@ -1078,10 +1175,13 @@ export function buildStandaloneHtml(): string {
 
       const wordRect = { left: wDom.left - sRect.left, top: wDom.top - sRect.top, right: wDom.right - sRect.left, bottom: wDom.bottom - sRect.top };
       const sentenceRect = { left: rDom.left - sRect.left, top: Math.min(rDom.top - sRect.top, wordRect.top), right: rDom.right - sRect.left, bottom: Math.max(rDom.bottom - sRect.top, wordRect.bottom) };
+      const aB = (wData.arrows && wData.arrows.b) || { label: ARROW_META.b.label, value: '' };
+      const aR = (wData.arrows && wData.arrows.r) || { label: ARROW_META.r.label, value: '' };
+      const aG = (wData.arrows && wData.arrows.g) || { label: ARROW_META.g.label, value: '' };
       const specs = {
-        blue: { key: 'blue', color: '#1d4ed8', text: '#1e40af', primary: wData.morphology || '—', sub: '', delay: 0 },
-        green: { key: 'green', color: '#15803d', text: '#166534', primary: wData.role, sub: wData.syntax || '', delay: 110 },
-        red: { key: 'red', color: '#b91c1c', text: '#991b1b', primary: wData.meaning || '—', sub: '', delay: 220 }
+        blue: { key: 'blue', color: ARROW_META.b.color, text: ARROW_META.b.text, primary: aB.label || ARROW_META.b.label, sub: aB.value || MISSING_TEXT, delay: 0 },
+        green: { key: 'green', color: ARROW_META.g.color, text: ARROW_META.g.text, primary: aG.label || ARROW_META.g.label, sub: aG.value || MISSING_TEXT, delay: 110 },
+        red: { key: 'red', color: ARROW_META.r.color, text: ARROW_META.r.text, primary: aR.label || ARROW_META.r.label, sub: aR.value || MISSING_TEXT, delay: 220 }
       };
 
       const measWrap = document.createElement('div');
@@ -1232,13 +1332,16 @@ export function buildStandaloneHtml(): string {
 
     function renderStudy() {
       if (!currentTopic) return;
-      studyTopicAr.textContent = currentTopic.titleAr;
+      studyTopicAr.textContent = currentTopic.title + (currentTopic.level ? ' · ' + currentTopic.level : '');
       const sentences = currentTopic.sentences || [];
       if (!sentences.length) { goBack(); return; }
       const sentence = sentences[sentenceIndex];
       sentenceCounter.textContent = toFa(sentenceIndex + 1) + ' از ' + toFa(sentences.length);
-      fullTranslation.textContent = sentence.translation;
-      fullTranslation.classList.toggle('hidden', !showMeaning);
+      fullTranslation.textContent = sentence.meaning;
+      const cleanNote = typeof sentence.note === 'string' ? sentence.note.trim() : '';
+      sentenceNote.textContent = cleanNote;
+      sentenceNote.classList.toggle('hidden', !cleanNote);
+      meaningBox.classList.toggle('hidden', !showMeaning);
       btnMeaning.classList.toggle('open', showMeaning);
       btnMeaning.setAttribute('aria-expanded', String(showMeaning));
       btnFirst.disabled = sentenceIndex === 0; btnPrev.disabled = sentenceIndex === 0;
@@ -1248,9 +1351,10 @@ export function buildStandaloneHtml(): string {
 
       sentenceRow.innerHTML = '';
       sentence.words.forEach((w, idx) => {
+        const wText = typeof w.text === 'string' && w.text ? w.text : (w.word || '');
         const btn = document.createElement('button'); btn.type = 'button'; btn.lang = 'ar';
         btn.className = 'word-btn font-arabic' + (selectedWordIdx === idx ? ' selected' : '');
-        btn.textContent = selectedWordIdx === idx ? w.word : stripDiacritics(w.word);
+        btn.textContent = selectedWordIdx === idx ? wText : stripDiacritics(wText);
         btn.addEventListener('click', () => { selectedWordIdx = selectedWordIdx === idx ? null : idx; renderStudy(); });
         sentenceRow.appendChild(btn);
       });
@@ -1283,7 +1387,7 @@ export function buildStandaloneHtml(): string {
       saveBookmarks(); updateBookmarkButton();
     });
     btnMeaning.addEventListener('click', () => {
-      showMeaning = !showMeaning; fullTranslation.classList.toggle('hidden', !showMeaning);
+      showMeaning = !showMeaning; meaningBox.classList.toggle('hidden', !showMeaning);
       btnMeaning.classList.toggle('open', showMeaning); btnMeaning.setAttribute('aria-expanded', String(showMeaning));
       requestAnimationFrame(recalcAll);
     });
@@ -1301,6 +1405,101 @@ export function buildStandaloneHtml(): string {
       else if (e.key === 'ArrowRight' && sentenceIndex > 0) { sentenceIndex -= 1; selectedWordIdx = null; showMeaning = false; renderStudy(); }
       else if (e.key === 'ArrowLeft' && sentenceIndex < currentTopic.sentences.length - 1) { sentenceIndex += 1; selectedWordIdx = null; showMeaning = false; renderStudy(); }
     });
+
+    // مدیریت فونت سفارشی (.otf / .ttf) با ذخیره در IndexedDB و بازگشت به پیش‌فرض
+    const FONT_DEFAULT_STACK = '"Noto Naskh Arabic", "Traditional Arabic", "Times New Roman", serif';
+    const FONT_DB = 'ansah_custom_font_v1';
+    const FONT_STORE = 'fonts';
+    const FONT_KEY = 'active_arabic_font';
+    let userFontFace = null;
+    let userFontName = null;
+
+    const btnMenuFont = document.getElementById('btn-menu-font');
+    const btnStudyFont = document.getElementById('btn-study-font');
+    const fontPopover = document.getElementById('font-popover');
+    const btnFontClose = document.getElementById('btn-font-close');
+    const fontPopActive = document.getElementById('font-pop-active');
+    const fontInput = document.getElementById('custom-font-input');
+    const btnFontUpload = document.getElementById('btn-font-upload');
+    const btnFontReset = document.getElementById('btn-font-reset');
+    const fontPopErr = document.getElementById('font-pop-err');
+
+    function updateFontUi() {
+      fontPopActive.textContent = 'فعال: ' + (userFontName || 'پیش‌فرض (نسخ روزنامه‌ای)');
+      btnFontReset.disabled = !userFontName;
+    }
+    function setFontErr(msg) {
+      fontPopErr.textContent = msg || '';
+      fontPopErr.classList.toggle('hidden', !msg);
+    }
+    function openFontDb() {
+      return new Promise((resolve, reject) => {
+        if (typeof indexedDB === 'undefined') return reject(new Error('no idb'));
+        const req = indexedDB.open(FONT_DB, 1);
+        req.onupgradeneeded = () => { if (!req.result.objectStoreNames.contains(FONT_STORE)) req.result.createObjectStore(FONT_STORE); };
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error);
+      });
+    }
+    async function saveFontDb(name, buffer) {
+      try {
+        const db = await openFontDb();
+        await new Promise((res) => { const tx = db.transaction(FONT_STORE, 'readwrite'); tx.objectStore(FONT_STORE).put({ name, buffer }, FONT_KEY); tx.oncomplete = () => { db.close(); res(); }; tx.onerror = () => { db.close(); res(); }; });
+      } catch (e) {}
+    }
+    async function clearFontDb() {
+      try {
+        const db = await openFontDb();
+        await new Promise((res) => { const tx = db.transaction(FONT_STORE, 'readwrite'); tx.objectStore(FONT_STORE).delete(FONT_KEY); tx.oncomplete = () => { db.close(); res(); }; tx.onerror = () => { db.close(); res(); }; });
+      } catch (e) {}
+    }
+    async function applyFontBuffer(buffer) {
+      const face = new FontFace('AnsahUserArabic', buffer.slice(0));
+      const loaded = await face.load();
+      if (userFontFace) { try { document.fonts.delete(userFontFace); } catch (e) {} }
+      document.fonts.add(loaded);
+      userFontFace = loaded;
+      document.documentElement.style.setProperty('--font-arabic-active', '"AnsahUserArabic", ' + FONT_DEFAULT_STACK);
+    }
+    function toggleFontPopover(show) {
+      const next = typeof show === 'boolean' ? show : fontPopover.classList.contains('hidden');
+      fontPopover.classList.toggle('hidden', !next);
+      btnMenuFont.setAttribute('aria-expanded', String(next));
+      btnStudyFont.setAttribute('aria-expanded', String(next));
+      if (next) setFontErr('');
+    }
+    btnMenuFont.addEventListener('click', (e) => { e.stopPropagation(); toggleFontPopover(); });
+    btnStudyFont.addEventListener('click', (e) => { e.stopPropagation(); toggleFontPopover(); });
+    btnFontClose.addEventListener('click', () => toggleFontPopover(false));
+    document.addEventListener('click', (e) => { if (!fontPopover.classList.contains('hidden') && !fontPopover.contains(e.target) && e.target !== btnMenuFont && e.target !== btnStudyFont) toggleFontPopover(false); });
+    btnFontUpload.addEventListener('click', () => fontInput.click());
+    fontInput.addEventListener('change', async () => {
+      const file = fontInput.files && fontInput.files[0]; fontInput.value = '';
+      if (!file) return;
+      if (!/\\.(otf|ttf)$/i.test(file.name || '')) { setFontErr('فقط فایل‌های .otf یا .ttf مجاز هستند.'); return; }
+      try {
+        const buf = await file.arrayBuffer();
+        if (!buf || buf.byteLength < 64) { setFontErr('فایل فونت خالی یا خراب است.'); return; }
+        await applyFontBuffer(buf);
+        userFontName = file.name.replace(/\\.(otf|ttf)$/i, '').trim() || 'فونت سفارشی';
+        setFontErr(''); updateFontUi(); await saveFontDb(userFontName, buf);
+        if (currentTopic) requestAnimationFrame(recalcAll);
+      } catch (err) { setFontErr('فایل فونت قابل بارگذاری نیست. از حالت پیش‌فرض استفاده کنید.'); }
+    });
+    btnFontReset.addEventListener('click', async () => {
+      if (userFontFace) { try { document.fonts.delete(userFontFace); } catch (e) {} }
+      userFontFace = null; userFontName = null;
+      document.documentElement.style.setProperty('--font-arabic-active', FONT_DEFAULT_STACK);
+      setFontErr(''); updateFontUi(); await clearFontDb();
+      if (currentTopic) requestAnimationFrame(recalcAll);
+    });
+    (async () => {
+      try {
+        const db = await openFontDb();
+        const rec = await new Promise((res) => { const tx = db.transaction(FONT_STORE, 'readonly'); const rq = tx.objectStore(FONT_STORE).get(FONT_KEY); rq.onsuccess = () => { db.close(); res(rq.result || null); }; rq.onerror = () => { db.close(); res(null); }; });
+        if (rec && rec.buffer) { await applyFontBuffer(rec.buffer); userFontName = rec.name || 'فونت سفارشی'; updateFontUi(); if (currentTopic) requestAnimationFrame(recalcAll); }
+      } catch (e) {}
+    })();
 
     menuRepoTag.textContent = ghConfig.repo;
     renderMenu();

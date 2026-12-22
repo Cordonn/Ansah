@@ -7,45 +7,149 @@ export function ArabicGoldBackdrop() {
       aria-hidden="true"
       className="pointer-events-none absolute inset-0 overflow-hidden"
     >
+      {/* الگوی تکراری طلایی پر از بته‌جقه، گل‌بوته، ستاره‌های کوچک و گره‌چینی هنری */}
+      <svg className="absolute inset-0 h-full w-full" xmlns="http://www.w3.org/2000/svg">
+        <defs>
+          <pattern
+            id="ansah-boteh-pattern"
+            x="0"
+            y="0"
+            width="136"
+            height="136"
+            patternUnits="userSpaceOnUse"
+          >
+            <g
+              fill="none"
+              stroke="#d8b44c"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              opacity="0.19"
+            >
+              {/* بته‌جقه اصلی گوشه بالا-چپ */}
+              <g transform="translate(28, 30) scale(0.92)">
+                <path
+                  d="M 0 18 C -12 18 -16 4 -8 -7 C -3 -14 6 -18 11 -14 C 14 -11 10 -6 6 -7 C 10 -1 12 18 0 18 Z"
+                  strokeWidth="1.05"
+                />
+                <path
+                  d="M 0 12 C -6 12 -8 4 -4 -2 C -1 -7 4 -9 6 -7 C 6 -2 6 12 0 12 Z"
+                  strokeWidth="0.65"
+                />
+                <circle cx="0" cy="4" r="2" fill="#d8b44c" stroke="none" opacity="0.7" />
+                <circle cx="-1" cy="-2" r="1" fill="#d8b44c" stroke="none" opacity="0.6" />
+                <path d="M -5 10 Q -2 7 0 10" strokeWidth="0.6" />
+              </g>
+
+              {/* بته‌جقه معکوس پایین-راست */}
+              <g transform="translate(98, 96) rotate(180) scale(0.92)">
+                <path
+                  d="M 0 18 C -12 18 -16 4 -8 -7 C -3 -14 6 -18 11 -14 C 14 -11 10 -6 6 -7 C 10 -1 12 18 0 18 Z"
+                  strokeWidth="1.05"
+                />
+                <path
+                  d="M 0 12 C -6 12 -8 4 -4 -2 C -1 -7 4 -9 6 -7 C 6 -2 6 12 0 12 Z"
+                  strokeWidth="0.65"
+                />
+                <circle cx="0" cy="4" r="2" fill="#d8b44c" stroke="none" opacity="0.7" />
+                <circle cx="-1" cy="-2" r="1" fill="#d8b44c" stroke="none" opacity="0.6" />
+              </g>
+
+              {/* بته‌جقه کوچک مورب بالا-راست */}
+              <g transform="translate(104, 28) rotate(32) scale(0.56)">
+                <path
+                  d="M 0 16 C -10 16 -13 3 -7 -6 C -2 -12 5 -16 9 -12 C 12 -9 8 -5 5 -6 C 8 0 10 16 0 16 Z"
+                  strokeWidth="1.2"
+                />
+                <circle cx="0" cy="4" r="1.8" fill="#d8b44c" stroke="none" opacity="0.7" />
+              </g>
+
+              {/* بته‌جقه کوچک مورب پایین-چپ */}
+              <g transform="translate(32, 104) rotate(-148) scale(0.56)">
+                <path
+                  d="M 0 16 C -10 16 -13 3 -7 -6 C -2 -12 5 -16 9 -12 C 12 -9 8 -5 5 -6 C 8 0 10 16 0 16 Z"
+                  strokeWidth="1.2"
+                />
+                <circle cx="0" cy="4" r="1.8" fill="#d8b44c" stroke="none" opacity="0.7" />
+              </g>
+
+              {/* ستاره هشت‌پر مرکزی خیلی ظریف */}
+              <g transform="translate(68, 68)">
+                <rect x="-7" y="-7" width="14" height="14" strokeWidth="0.8" />
+                <rect
+                  x="-7"
+                  y="-7"
+                  width="14"
+                  height="14"
+                  transform="rotate(45)"
+                  strokeWidth="0.8"
+                />
+                <circle cx="0" cy="0" r="2.2" fill="#d8b44c" stroke="none" opacity="0.75" />
+                {/* گلبرگ‌های ریز اطراف */}
+                <path d="M 0 -13 Q 3 -10 0 -9 Q -3 -10 0 -13 Z" strokeWidth="0.6" />
+                <path d="M 0 13 Q 3 10 0 9 Q -3 10 0 13 Z" strokeWidth="0.6" />
+                <path d="M -13 0 Q -10 3 -9 0 Q -10 -3 -13 0 Z" strokeWidth="0.6" />
+                <path d="M 13 0 Q 10 3 9 0 Q 10 -3 13 0 Z" strokeWidth="0.6" />
+              </g>
+
+              {/* شاخه و برگ اسلیمی ظریف گوشه‌ها */}
+              <path d="M 4 68 Q 16 58 28 68 Q 16 78 4 68 Z" strokeWidth="0.65" opacity="0.75" />
+              <path d="M 132 68 Q 120 58 108 68 Q 120 78 132 68 Z" strokeWidth="0.65" opacity="0.75" />
+              <path d="M 68 4 Q 58 16 68 28 Q 78 16 68 4 Z" strokeWidth="0.65" opacity="0.75" />
+              <path d="M 68 132 Q 58 120 68 108 Q 78 120 68 132 Z" strokeWidth="0.65" opacity="0.75" />
+
+              {/* نقطه‌ها و لوزی‌های ریز تزئینی */}
+              <circle cx="68" cy="40" r="1.2" fill="#d8b44c" stroke="none" opacity="0.65" />
+              <circle cx="68" cy="96" r="1.2" fill="#d8b44c" stroke="none" opacity="0.65" />
+              <circle cx="40" cy="68" r="1.2" fill="#d8b44c" stroke="none" opacity="0.65" />
+              <circle cx="96" cy="68" r="1.2" fill="#d8b44c" stroke="none" opacity="0.65" />
+              <circle cx="10" cy="10" r="1.1" fill="#d8b44c" stroke="none" opacity="0.55" />
+              <circle cx="126" cy="10" r="1.1" fill="#d8b44c" stroke="none" opacity="0.55" />
+              <circle cx="10" cy="126" r="1.1" fill="#d8b44c" stroke="none" opacity="0.55" />
+              <circle cx="126" cy="126" r="1.1" fill="#d8b44c" stroke="none" opacity="0.55" />
+              <path d="M 52 14 L 55 11 L 58 14 L 55 17 Z" strokeWidth="0.6" opacity="0.7" />
+              <path d="M 78 122 L 81 119 L 84 122 L 81 125 Z" strokeWidth="0.6" opacity="0.7" />
+            </g>
+          </pattern>
+        </defs>
+        <rect width="100%" height="100%" fill="url(#ansah-boteh-pattern)" />
+      </svg>
+
       {/* طاق‌های قوسی نوک‌تیز عربی در بالای صفحه */}
       <svg
-        viewBox="0 0 1200 260"
+        viewBox="0 0 1200 220"
         preserveAspectRatio="xMidYMin slice"
-        className="h-[220px] w-full sm:h-[260px]"
+        className="relative h-[160px] w-full sm:h-[200px]"
       >
         <g
           fill="none"
           stroke="#d8b44c"
-          strokeWidth="1.2"
+          strokeWidth="1.15"
           strokeLinecap="round"
           strokeLinejoin="round"
-          opacity="0.34"
+          opacity="0.32"
         >
           {/* نوار هندسی باریک بالایی */}
-          <line x1="0" y1="16" x2="1200" y2="16" strokeWidth="1" opacity="0.7" />
-          <line x1="0" y1="26" x2="1200" y2="26" strokeWidth="0.7" opacity="0.45" />
+          <line x1="0" y1="12" x2="1200" y2="12" strokeWidth="0.9" opacity="0.7" />
+          <line x1="0" y1="22" x2="1200" y2="22" strokeWidth="0.65" opacity="0.45" />
 
           {/* طاق اصلی مرکزی */}
-          <path d="M 380 260 L 380 128 Q 380 62 600 28 Q 820 62 820 128 L 820 260" />
+          <path d="M 390 220 L 390 112 Q 390 52 600 22 Q 810 52 810 112 L 810 220" />
           <path
-            d="M 402 260 L 402 134 Q 402 78 600 46 Q 798 78 798 134 L 798 260"
-            strokeWidth="0.85"
-            opacity="0.7"
+            d="M 412 220 L 412 118 Q 412 68 600 38 Q 788 68 788 118 L 788 220"
+            strokeWidth="0.8"
+            opacity="0.68"
           />
 
-          {/* ستاره هشت‌پر عربی بالای طاق مرکزی */}
-          <g transform="translate(600, 38) scale(0.75)">
+          {/* ستاره هشت‌پر بالای طاق مرکزی */}
+          <g transform="translate(600, 32) scale(0.7)">
             <rect x="-11" y="-11" width="22" height="22" />
             <rect x="-11" y="-11" width="22" height="22" transform="rotate(45)" />
             <circle cx="0" cy="0" r="4" />
           </g>
 
           {/* طاق‌های جانبی راست و چپ */}
-          <path d="M 40 260 L 40 156 Q 40 100 185 68 Q 330 100 330 156 L 330 260" opacity="0.75" />
-          <path d="M 60 260 L 60 162 Q 60 112 185 84 Q 310 112 310 162 L 310 260" strokeWidth="0.8" opacity="0.5" />
-
-          <path d="M 870 260 L 870 156 Q 870 100 1015 68 Q 1160 100 1160 156 L 1160 260" opacity="0.75" />
-          <path d="M 890 260 L 890 162 Q 890 112 1015 84 Q 1140 112 1140 162 L 1140 260" strokeWidth="0.8" opacity="0.5" />
+          <path d="M 45 220 L 45 138 Q 45 86 185 56 Q 325 86 325 138 L 325 220" opacity="0.7" />
+          <path d="M 875 220 L 875 138 Q 875 86 1015 56 Q 1155 86 1155 138 L 1155 220" opacity="0.7" />
 
           {/* گره‌چینی لوزی ظریف روی نوار بالا */}
           {Array.from({ length: 15 }).map((_, i) => {
@@ -53,47 +157,12 @@ export function ArabicGoldBackdrop() {
             return (
               <path
                 key={i}
-                d={`M ${x} 21 L ${x + 12} 14 L ${x + 24} 21 L ${x + 12} 28 Z`}
-                strokeWidth="0.8"
+                d={`M ${x} 17 L ${x + 12} 10 L ${x + 24} 17 L ${x + 12} 24 Z`}
+                strokeWidth="0.75"
                 opacity="0.55"
               />
             );
           })}
-        </g>
-      </svg>
-
-      {/* خطوط هندسی ظریف در طرفین راست و چپ */}
-      <svg
-        viewBox="0 0 120 600"
-        className="absolute top-52 right-0 hidden h-[480px] w-[96px] opacity-25 md:block"
-      >
-        <g fill="none" stroke="#d8b44c" strokeWidth="1">
-          <line x1="92" y1="0" x2="92" y2="600" />
-          <line x1="78" y1="0" x2="78" y2="600" strokeWidth="0.6" />
-          {[60, 180, 300, 420, 540].map((y) => (
-            <g key={y} transform={`translate(50, ${y})`}>
-              <rect x="-14" y="-14" width="28" height="28" />
-              <rect x="-14" y="-14" width="28" height="28" transform="rotate(45)" />
-              <circle cx="0" cy="0" r="5" />
-            </g>
-          ))}
-        </g>
-      </svg>
-
-      <svg
-        viewBox="0 0 120 600"
-        className="absolute top-52 left-0 hidden h-[480px] w-[96px] opacity-25 md:block"
-      >
-        <g fill="none" stroke="#d8b44c" strokeWidth="1">
-          <line x1="28" y1="0" x2="28" y2="600" />
-          <line x1="42" y1="0" x2="42" y2="600" strokeWidth="0.6" />
-          {[60, 180, 300, 420, 540].map((y) => (
-            <g key={y} transform={`translate(70, ${y})`}>
-              <rect x="-14" y="-14" width="28" height="28" />
-              <rect x="-14" y="-14" width="28" height="28" transform="rotate(45)" />
-              <circle cx="0" cy="0" r="5" />
-            </g>
-          ))}
         </g>
       </svg>
     </div>
@@ -150,12 +219,12 @@ export function ArabicBottomMural() {
   return (
     <div
       aria-hidden="true"
-      className="pointer-events-none relative mt-8 w-full overflow-hidden leading-none"
+      className="pointer-events-none relative w-full overflow-hidden leading-none"
     >
       <svg
         viewBox="0 0 1200 220"
         preserveAspectRatio="xMidYMax slice"
-        className="block h-[145px] w-full sm:h-[185px] md:h-[215px]"
+        className="block h-[96px] w-full sm:h-[124px] md:h-[146px]"
       >
         {/* خط افق طلایی ظریف */}
         <line

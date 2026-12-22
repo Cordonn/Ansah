@@ -1,19 +1,27 @@
 @import "tailwindcss";
 
 @theme {
-  --font-persian: "Vazirmatn", "Tahoma", "Segoe UI", sans-serif;
-  --font-arabic: "Amiri", "Noto Naskh Arabic", "Traditional Arabic", serif;
+  --font-persian: var(--font-persian-active);
+  --font-arabic: var(--font-arabic-active);
+}
+
+:root {
+  --font-persian-default: "Vazirmatn", "Tahoma", "Segoe UI", sans-serif;
+  --font-arabic-default: "Noto Naskh Arabic", "Traditional Arabic", "Times New Roman", serif;
+  --font-persian-active: var(--font-persian-default);
+  --font-arabic-active: var(--font-arabic-default);
 }
 
 @layer base {
   html {
-    font-family: var(--font-persian);
+    font-family: var(--font-persian-active);
     direction: rtl;
   }
 
   body {
     margin: 0;
     min-height: 100vh;
+    font-family: var(--font-persian-active);
     background-color: #10245c;
     color: #16388f;
     -webkit-font-smoothing: antialiased;
@@ -22,11 +30,11 @@
 }
 
 .font-persian {
-  font-family: var(--font-persian);
+  font-family: var(--font-persian-active);
 }
 
 .font-arabic {
-  font-family: var(--font-arabic);
+  font-family: var(--font-arabic-active);
 }
 
 /* Smooth drawing animation for 1-bend elbow SVG connector paths */

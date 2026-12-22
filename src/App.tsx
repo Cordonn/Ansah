@@ -11,12 +11,14 @@ import {
   GitHubConfig,
   GitHubTopicFile,
   TopicItem,
+  formatTitleFromFileName,
 } from './data/topics';
-import { downloadStandaloneHtml } from './utils/exportStandaloneHtml';
+import { restoreSavedCustomFont } from './utils/customFont';
 import {
   DEFAULT_GITHUB_CONFIG,
   fetchGitHubTopicList,
   normalizeGitHubConfig,
+  normalizeWordsFromSentence,
 } from './utils/githubTopics';
 
 const TOPICS_STORAGE_KEY = 'arabic_learning_topics_v1';
@@ -31,19 +33,78 @@ function loadTopics(): TopicItem[] {
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
     return parsed
-      .filter(
-        (item): item is TopicItem =>
-          Boolean(item) &&
-          typeof item === 'object' &&
-          (typeof item.id === 'string' || typeof item.id === 'number') &&
-          typeof item.titleAr === 'string' &&
-          Array.isArray(item.sentences)
-      )
-      .map((item) => ({
-        ...item,
-        id: String(item.id),
-        titleFa: typeof item.titleFa === 'string' ? item.titleFa : '',
-      }));
+      .filter((item): item is Record<string, unknown> => Boolean(item) && typeof item === 'object')
+      .map((item) => {
+        const rawSentences = Array.isArray(item.sentences) ? item.sentences : [];
+        const sentences = rawSentences
+          .filter((s): s is Record<string, unknown> => Boolean(s) && typeof s === 'object')
+          .map((s, idx) => {
+            const arabic =
+              typeof s.arabic === 'string' && s.arabic.trim()
+                ? s.arabic.trim()
+                : typeof s.text === 'string'
+                  ? s.text.trim()
+                  : '';
+            const meaning =
+              typeof s.meaning === 'string' && s.meaning.trim()
+                ? s.meaning.trim()
+                : typeof s.translation === 'string'
+                  ? s.translation.trim()
+                  : '';
+            if (!arabic || !meaning) return null;
+            const id: string | number =
+              typeof s.id === 'number' && Number.isFinite(s.id)
+                ? s.id
+                : typeof s.id === 'string' && s.id.trim()
+                  ? s.id.trim()
+                  : idx + 1;
+            const note =
+              typeof s.note === 'string' && s.note.trim() ? s.note.trim() : undefined;
+            const words = normalizeWordsFromSentence(s.words, arabic);
+            return { id, arabic, meaning, ...(note ? { note } : {}), words };
+          })
+          .filter((s): s is NonNullable<typeof s> => s !== null);
+
+        const sourceFile =
+          typeof item.sourceFile === 'string' && item.sourceFile.trim()
+            ? item.sourceFile.trim()
+            : undefined;
+        const rawTitle =
+          typeof item.title === 'string' && item.title.trim()
+            ? item.title.trim()
+            : typeof item.titleAr === 'string' && item.titleAr.trim()
+              ? item.titleAr.trim()
+              : '';
+        const existingJsonTitle =
+          typeof item.jsonTitle === 'string' && item.jsonTitle.trim()
+            ? item.jsonTitle.trim()
+            : undefined;
+        const fileTitle = sourceFile ? formatTitleFromFileName(sourceFile) : '';
+        const title = fileTitle || rawTitle || existingJsonTitle || '';
+        if (!title || sentences.length === 0) return null;
+
+        const candidateJsonTitle =
+          existingJsonTitle || (rawTitle && rawTitle !== title ? rawTitle : undefined);
+        const jsonTitle =
+          candidateJsonTitle && candidateJsonTitle !== title
+            ? candidateJsonTitle
+            : undefined;
+
+        const level =
+          typeof item.level === 'string' && item.level.trim()
+            ? item.level.trim()
+            : undefined;
+
+        return {
+          id: String(item.id ?? `file:${sourceFile || title}`),
+          title,
+          ...(jsonTitle ? { jsonTitle } : {}),
+          ...(level ? { level } : {}),
+          ...(sourceFile ? { sourceFile } : {}),
+          sentences,
+        } satisfies TopicItem;
+      })
+      .filter((t): t is TopicItem => t !== null);
   } catch {
     return [];
   }
@@ -124,6 +185,13 @@ export default function App() {
   >(null);
   const [loadingGithubList, setLoadingGithubList] = useState(false);
   const [githubListError, setGithubListError] = useState('');
+  const [activeFontName, setActiveFontName] = useState<string | null>(null);
+
+  useEffect(() => {
+    void restoreSavedCustomFont().then((name) => {
+      if (name) setActiveFontName(name);
+    });
+  }, []);
 
   useEffect(() => {
     try {
@@ -303,7 +371,8 @@ export default function App() {
     <TopicMenu
       topics={topics}
       bookmarks={bookmarks}
-      progress={progress}
+      activeFontName={activeFontName}
+      onFontChange={setActiveFontName}
       githubConfig={githubConfig}
       githubFiles={githubFiles}
       githubListSource={githubListSource}
@@ -315,7 +384,6 @@ export default function App() {
       onDeleteTopic={handleDeleteTopic}
       onSelectTopic={handleSelectTopic}
       onRemoveBookmark={removeBookmark}
-      onDownloadStandalone={() => downloadStandaloneHtml()}
     />
   );
 }
