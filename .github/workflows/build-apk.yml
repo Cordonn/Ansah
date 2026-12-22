@@ -27,16 +27,21 @@ jobs:
           distribution: temurin
           java-version: 17
 
+      - name: Install dependencies and build Vite app
+        run: |
+          npm ci || npm install
+          npm run build
+
       - name: Prepare web assets
         run: |
+          rm -rf www
           mkdir -p www
-          cp index.html www/index.html
-          [ -f manifest.json ] && cp manifest.json www/manifest.json || true
+          cp -r dist/* www/
+          [ -d "موضوعات" ] && cp -r "موضوعات" www/ || true
 
       - name: Initialize Capacitor Android project
         run: |
-          npm init -y
-          npm install @capacitor/core @capacitor/cli @capacitor/android
+          npm install --no-save @capacitor/core @capacitor/cli @capacitor/android
           npx cap init "Arabic Trainer" "com.example.arabictrainer" --web-dir=www
           npx cap add android
           npx cap copy android
