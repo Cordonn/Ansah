@@ -344,17 +344,22 @@ export function AslahReaderView({
     }, 2800);
   }, []);
 
-  const handleRequestMicClick = async (e: React.MouseEvent) => {
-    e.stopPropagation();
+  const requestAndSyncMic = useCallback(async (): Promise<MicPermissionState> => {
     const result = await requestMicrophonePermission();
     setMicPerm(result);
     if (result === 'granted') {
       showTempNotice('دسترسی میکروفون فعال شد.');
     } else if (result === 'denied') {
-      showTempNotice('لطفاً از تنظیمات مرورگر یا گوشی اجازه میکروفون را بدهید.');
+      showTempNotice('لطفاً از تنظیمات گوشی اجازه میکروفون را فعال کنید.');
     } else {
       showTempNotice('این مرورگر از ضبط صوت پشتیبانی نمی‌کند.');
     }
+    return result;
+  }, [showTempNotice]);
+
+  const handleRequestMicClick = async (e: React.MouseEvent) => {
+    e.stopPropagation();
+    await requestAndSyncMic();
   };
 
   // پاکسازی منابع هنگام خروج
@@ -1371,6 +1376,8 @@ export function AslahReaderView({
           settings={settings}
           isLandscape={isLandscape}
           isCssRotated={isCssRotated}
+          micPerm={micPerm}
+          onRequestMicPermission={requestAndSyncMic}
           onChange={onSettingsChange}
           onClose={() => setShowSettings(false)}
         />

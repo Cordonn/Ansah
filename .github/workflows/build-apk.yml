@@ -73,6 +73,95 @@ jobs:
           ls -la node_modules/@capacitor/android/android/build.gradle || true
           cat android/capacitor.settings.gradle || true
 
+      - name: Configure Android microphone permissions
+        run: |
+          set -e
+          node <<'EOF'
+          const fs = require('fs');
+          const path = require('path');
+
+          // 1) Patch AndroidManifest.xml
+          const manifestPath = path.join('android', 'app', 'src', 'main', 'AndroidManifest.xml');
+          if (!fs.existsSync(manifestPath)) {
+            throw new Error(`AndroidManifest.xml not found at ${manifestPath}`);
+          }
+          let manifest = fs.readFileSync(manifestPath, 'utf8');
+          const additions = [];
+          if (!manifest.includes('android.permission.RECORD_AUDIO')) {
+            additions.push('    <uses-permission android:name="android.permission.RECORD_AUDIO" />');
+          }
+          if (!manifest.includes('android.permission.MODIFY_AUDIO_SETTINGS')) {
+            additions.push('    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />');
+          }
+          if (!manifest.includes('android.hardware.microphone')) {
+            additions.push('    <uses-feature android:name="android.hardware.microphone" android:required="false" />');
+          }
+          if (additions.length > 0) {
+            if (!manifest.includes('<application')) {
+              throw new Error('Could not find <application tag in AndroidManifest.xml');
+            }
+            manifest = manifest.replace('<application', `${additions.join('\n')}\n\n    <application`);
+            fs.writeFileSync(manifestPath, manifest, 'utf8');
+          }
+
+          // 2) Patch MainActivity.java to proactively prompt for RECORD_AUDIO on Android 6+/HyperOS
+          function findMainActivity(dir) {
+            for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+              const full = path.join(dir, entry.name);
+              if (entry.isDirectory()) {
+                const found = findMainActivity(full);
+                if (found) return found;
+              } else if (entry.name === 'MainActivity.java') {
+                return full;
+              }
+            }
+            return null;
+          }
+
+          const javaRoot = path.join('android', 'app', 'src', 'main', 'java');
+          const mainActivityPath = fs.existsSync(javaRoot) ? findMainActivity(javaRoot) : null;
+          if (mainActivityPath) {
+            const current = fs.readFileSync(mainActivityPath, 'utf8');
+            const pkgMatch = current.match(/^package\s+[^;]+;/m);
+            const pkgLine = pkgMatch ? pkgMatch[0] : 'package com.ansah.app;';
+            const updated = `${pkgLine}
+
+          import android.Manifest;
+          import android.content.pm.PackageManager;
+          import android.os.Build;
+          import android.os.Bundle;
+          import androidx.core.app.ActivityCompat;
+          import androidx.core.content.ContextCompat;
+          import com.getcapacitor.BridgeActivity;
+
+          public class MainActivity extends BridgeActivity {
+              private static final int REQUEST_MIC_PERMISSION = 1001;
+
+              @Override
+              public void onCreate(Bundle savedInstanceState) {
+                  super.onCreate(savedInstanceState);
+                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                      if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO)
+                              != PackageManager.PERMISSION_GRANTED) {
+                          ActivityCompat.requestPermissions(
+                              this,
+                              new String[]{Manifest.permission.RECORD_AUDIO},
+                              REQUEST_MIC_PERMISSION
+                          );
+                      }
+                  }
+              }
+          }
+          `;
+            fs.writeFileSync(mainActivityPath, updated, 'utf8');
+            console.log(`Patched ${mainActivityPath}`);
+          } else {
+            console.warn('MainActivity.java not found; skipped Java patch.');
+          }
+          EOF
+
+          grep -n "RECORD_AUDIO\|MODIFY_AUDIO_SETTINGS" android/app/src/main/AndroidManifest.xml
+
       - name: Bump Android versionCode and versionName
         run: |
           set -e

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { RotateCcw, Upload, X } from 'lucide-react';
+import { Mic, RotateCcw, Upload, X } from 'lucide-react';
 import { toPersianDigits } from '../data/topics';
 import {
   AslahSettings,
@@ -11,6 +11,7 @@ import {
   preloadAllPresetFontLinks,
 } from '../utils/customFont';
 import {
+  MicPermissionState,
   clearAslahCustomFont,
   installAslahCustomFont,
 } from '../utils/aslahAudioDb';
@@ -88,6 +89,8 @@ interface AslahSettingsModalProps {
   settings: AslahSettings;
   isLandscape: boolean;
   isCssRotated: boolean;
+  micPerm: MicPermissionState;
+  onRequestMicPermission: () => Promise<MicPermissionState>;
   onChange: (next: AslahSettings) => void;
   onClose: () => void;
 }
@@ -96,11 +99,14 @@ export function AslahSettingsModal({
   settings,
   isLandscape,
   isCssRotated,
+  micPerm,
+  onRequestMicPermission,
   onChange,
   onClose,
 }: AslahSettingsModalProps) {
   const [fontError, setFontError] = useState('');
   const [busyFont, setBusyFont] = useState(false);
+  const [busyMic, setBusyMic] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
 
@@ -391,6 +397,60 @@ export function AslahSettingsModal({
               <h3 className="text-[11px] font-bold text-[#35625b]">
                 تنظیمات ضبط و صوت
               </h3>
+
+              {/* وضعیت و درخواست دسترسی میکروفون */}
+              <div className="space-y-2 rounded-lg border border-[#d5e4e0] bg-white p-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5 text-xs font-bold text-[#143934]">
+                    <Mic className="h-3.5 w-3.5 text-[#35625b]" aria-hidden="true" />
+                    <span>دسترسی میکروفون</span>
+                  </div>
+                  <span
+                    className={`rounded-full px-2 py-0.5 text-[10.5px] font-semibold ${
+                      micPerm === 'granted'
+                        ? 'bg-[#dcfce7] text-[#166534]'
+                        : micPerm === 'denied'
+                          ? 'bg-[#fee2e2] text-[#991b1b]'
+                          : 'bg-[#fef3c7] text-[#92400e]'
+                    }`}
+                  >
+                    {micPerm === 'granted'
+                      ? 'فعال'
+                      : micPerm === 'denied'
+                        ? 'مسدود / رد شده'
+                        : micPerm === 'unsupported'
+                          ? 'پشتیبانی نمی‌شود'
+                          : 'در انتظار اجازه'}
+                  </span>
+                </div>
+
+                {micPerm !== 'granted' && micPerm !== 'unsupported' && (
+                  <button
+                    type="button"
+                    disabled={busyMic}
+                    onClick={async () => {
+                      setBusyMic(true);
+                      try {
+                        await onRequestMicPermission();
+                      } finally {
+                        setBusyMic(false);
+                      }
+                    }}
+                    className="inline-flex h-8 w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg bg-[#163d38] px-3 text-[11px] font-semibold text-white transition-colors hover:bg-[#102c28] disabled:opacity-60"
+                  >
+                    <Mic className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>
+                      {micPerm === 'denied' ? 'درخواست مجدد اجازه میکروفون' : 'درخواست دسترسی میکروفون'}
+                    </span>
+                  </button>
+                )}
+
+                {micPerm === 'denied' && (
+                  <p className="text-[10.5px] leading-relaxed text-[#7f1d1d]">
+                    اگر پنجره اجازه باز نشد، در گوشی (HyperOS / اندروید) به مسیر تنظیمات ← برنامه‌ها ← مدیریت برنامه‌ها ← انسه ← مجوزها بروید و میکروفون را روی «مجاز» بگذارید.
+                  </p>
+                )}
+              </div>
 
               {/* پخش روی آیکون صوت یا پنهان */}
               <div className="space-y-1.5">
