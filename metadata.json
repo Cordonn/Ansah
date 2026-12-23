@@ -1,6 +1,6 @@
 {
   "name": "آموزش زبان عربی",
   "description": "وب‌اپلیکیشن یادگیری زبان عربی شامل ۲۴ موضوع، جملات ساده عربی و برگه پاسخ با ترجمه روان فارسی و تحلیل کلمه‌به‌کلمه صرف و نحو.",
-  "requestFramePermissions": [],
+  "requestFramePermissions": ["microphone"],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

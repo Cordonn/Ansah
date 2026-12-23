@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowRight,
   Check,
@@ -25,14 +25,16 @@ import {
   ensurePresetFontLink,
 } from '../utils/customFont';
 import {
+  MicPermissionState,
   deleteVoiceBlob,
   getAslahCustomFontFamily,
   getVoiceBlob,
+  queryMicrophonePermission,
+  requestMicrophonePermission,
   restoreAslahCustomFont,
   saveVoiceBlob,
 } from '../utils/aslahAudioDb';
 import { isDarkHexColor } from '../types/studySettings';
-import { useRotatedScroll } from '../hooks/useRotatedScroll';
 import { AslahSettingsModal } from './AslahSettingsModal';
 
 interface AslahReaderViewProps {
@@ -50,10 +52,24 @@ interface AslahReaderViewProps {
   onBack: () => void;
 }
 
+interface CameraState {
+  panX: number;
+  panY: number;
+  zoom: number;
+}
+
 interface RecordingOverlay {
   anchorY: number;
   paragraphIndex: number;
   offsetY: number;
+}
+
+const MIN_ZOOM = 0.02; // دور شدن بسیار زیاد در بیابان کاغذ (۲٪)
+const MAX_ZOOM = 6.0;  // بزرگ‌نمایی بسیار نزدیک (۶۰۰٪)
+
+function clampZoom(z: number): number {
+  if (!Number.isFinite(z)) return 1;
+  return Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, z));
 }
 
 export function AslahReaderView({
@@ -77,37 +93,58 @@ export function AslahReaderView({
   const [expandedNoteId, setExpandedNoteId] = useState<string | null>(null);
   const [playingNoteId, setPlayingNoteId] = useState<string | null>(null);
   const [recordingOverlay, setRecordingOverlay] = useState<RecordingOverlay | null>(null);
+  const [micPerm, setMicPerm] = useState<MicPermissionState>('prompt');
   const [micNotice, setMicNotice] = useState('');
   const [noteAnchorsY, setNoteAnchorsY] = useState<Record<string, number>>({});
   const [fontReadyTick, setFontReadyTick] = useState(0);
+  const [baseViewportW, setBaseViewportW] = useState(390);
+  const [camera, setCamera] = useState<CameraState>({ panX: 195, panY: 64, zoom: 1 });
 
-  const scrollRef = useRef<HTMLDivElement | null>(null);
-  const contentRef = useRef<HTMLDivElement | null>(null);
+  const viewportRef = useRef<HTMLDivElement | null>(null);
+  const worldRef = useRef<HTMLDivElement | null>(null);
+  const articleRef = useRef<HTMLElement | null>(null);
   const paragraphRefs = useRef<(HTMLParagraphElement | null)[]>([]);
+  const cameraRef = useRef<CameraState>(camera);
   const dwellTimerRef = useRef<number | null>(null);
   const micNoticeTimerRef = useRef<number | null>(null);
+  const initializedBookRef = useRef<string | null>(null);
+  const glideAnimRef = useRef<number | null>(null);
 
   // Audio playback
   const audioElRef = useRef<HTMLAudioElement | null>(null);
   const audioUrlRef = useRef<string | null>(null);
 
-  // Long-press recording
+  // Recording state
   const holdTimerRef = useRef<number | null>(null);
-  const holdStartRef = useRef<{ x: number; y: number; localY: number; pIdx: number; pOff: number } | null>(null);
+  const holdActiveRef = useRef<{
+    lx: number;
+    ly: number;
+    worldY: number;
+    pIdx: number;
+    pOff: number;
+  } | null>(null);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const mediaStreamRef = useRef<MediaStream | null>(null);
   const recordedChunksRef = useRef<Blob[]>([]);
   const recordStartTimeRef = useRef<number>(0);
   const recordingMetaRef = useRef<RecordingOverlay | null>(null);
 
-  // Double two-finger tap tracking
-  const twoFingerDownRef = useRef<{ time: number; x1: number; y1: number; x2: number; y2: number } | null>(null);
+  // Pan & Pinch state
+  const panDragRef = useRef<{ lastLx: number; lastLy: number; moved: boolean } | null>(null);
+  const pinchRef = useRef<{
+    lastDist: number;
+    lastMidLx: number;
+    lastMidLy: number;
+    startTime: number;
+    maxMove: number;
+  } | null>(null);
   const lastTwoFingerTapRef = useRef<number>(0);
+  const mouseDownRef = useRef<{ lastLx: number; lastLy: number; moved: boolean } | null>(null);
 
   // Double-tap on audio icon
   const lastNoteTapRef = useRef<{ id: string; time: number }>({ id: '', time: 0 });
 
-  useRotatedScroll(scrollRef, isCssRotated && !showSettings, `${book.id}-${showSettings}`);
+  cameraRef.current = camera;
 
   const paragraphs = useMemo(() => {
     const rawLines = book.content.split(/\n+/);
@@ -115,7 +152,123 @@ export function AslahReaderView({
     return cleaned.length > 0 ? cleaned : [book.content];
   }, [book.content]);
 
-  // بارگذاری فونت انتخاب‌شده اصلح
+  // عرض پایه کاغذ متن (بر حسب درصد تنظیم‌شده) — همیشه حول محور x=0 وسط‌چین می‌شود
+  const paperWidthPx = useMemo(() => {
+    const maxReadable = Math.min(Math.max(340, baseViewportW), 920);
+    return Math.round(maxReadable * (settings.lineWidthPercent / 100));
+  }, [baseViewportW, settings.lineWidthPercent]);
+
+  const applyCameraImmediate = useCallback((next: CameraState) => {
+    cameraRef.current = next;
+    const worldEl = worldRef.current;
+    if (worldEl) {
+      worldEl.style.transform = `translate3d(${next.panX}px, ${next.panY}px, 0) scale(${next.zoom})`;
+    }
+  }, []);
+
+  const commitCamera = useCallback(
+    (next: CameraState) => {
+      applyCameraImmediate(next);
+      setCamera(next);
+    },
+    [applyCameraImmediate]
+  );
+
+  // تبدیل مختصات فیزیکی صفحه لمسی به مختصات محلی بوم (سازگار با چرخش ۹۰ درجه CSS)
+  const clientToLocal = useCallback(
+    (clientX: number, clientY: number): { lx: number; ly: number } => {
+      const vp = viewportRef.current;
+      if (!vp) return { lx: clientX, ly: clientY };
+      const rect = vp.getBoundingClientRect();
+      if (isCssRotated) {
+        return {
+          lx: clientY - rect.top,
+          ly: rect.right - clientX,
+        };
+      }
+      return {
+        lx: clientX - rect.left,
+        ly: clientY - rect.top,
+      };
+    },
+    [isCssRotated]
+  );
+
+  const cancelGlide = useCallback(() => {
+    if (glideAnimRef.current !== null) {
+      window.cancelAnimationFrame(glideAnimRef.current);
+      glideAnimRef.current = null;
+    }
+  }, []);
+
+  const glideCameraTo = useCallback(
+    (target: CameraState, durationMs = 420) => {
+      cancelGlide();
+      const start = cameraRef.current;
+      const startTime = performance.now();
+
+      const step = (now: number) => {
+        const t = Math.min(1, (now - startTime) / durationMs);
+        const eased = 1 - Math.pow(1 - t, 3);
+        const next: CameraState = {
+          panX: start.panX + (target.panX - start.panX) * eased,
+          panY: start.panY + (target.panY - start.panY) * eased,
+          zoom: start.zoom + (target.zoom - start.zoom) * eased,
+        };
+        applyCameraImmediate(next);
+        if (t < 1) {
+          glideAnimRef.current = window.requestAnimationFrame(step);
+        } else {
+          glideAnimRef.current = null;
+          setCamera(next);
+        }
+      };
+
+      glideAnimRef.current = window.requestAnimationFrame(step);
+    },
+    [applyCameraImmediate, cancelGlide]
+  );
+
+  // اندازه‌گیری اولیه بوم و قرار دادن متن کتاب در مرکز دید
+  useLayoutEffect(() => {
+    const vp = viewportRef.current;
+    if (!vp) return;
+    const w = vp.clientWidth || 390;
+    setBaseViewportW(w);
+
+    if (initializedBookRef.current !== book.id) {
+      initializedBookRef.current = book.id;
+      const initial: CameraState = {
+        panX: w / 2,
+        panY: 68,
+        zoom: 1,
+      };
+      commitCamera(initial);
+    }
+  }, [book.id, commitCamera, orientation]);
+
+  useEffect(() => {
+    const vp = viewportRef.current;
+    if (!vp) return;
+    const ro = new ResizeObserver(() => {
+      setBaseViewportW(vp.clientWidth || 390);
+    });
+    ro.observe(vp);
+    return () => ro.disconnect();
+  }, []);
+
+  // بررسی وضعیت دسترسی میکروفون هنگام ورود به کتاب
+  useEffect(() => {
+    let active = true;
+    void queryMicrophonePermission().then((state) => {
+      if (active) setMicPerm(state);
+    });
+    return () => {
+      active = false;
+    };
+  }, [book.id]);
+
+  // بارگذاری فونت اختصاصی اصلح
   useEffect(() => {
     let active = true;
     if (settings.fontId === 'custom') {
@@ -153,10 +306,8 @@ export function AslahReaderView({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [settings.fontId, fontReadyTick]);
 
-  // بازمحاسبه محل عمودی آیکون‌های صوت بر اساس پاراگراف مرتبط
+  // بازمحاسبه مکان عمودی آیکون‌های صوت در دنیای بی‌نهایت
   const recomputeNoteAnchors = useCallback(() => {
-    const container = contentRef.current;
-    if (!container) return;
     const next: Record<string, number> = {};
     for (const note of voiceNotes) {
       const pEl = paragraphRefs.current[note.paragraphIndex];
@@ -171,18 +322,14 @@ export function AslahReaderView({
 
   useEffect(() => {
     const raf = window.requestAnimationFrame(recomputeNoteAnchors);
-    window.addEventListener('resize', recomputeNoteAnchors);
-    return () => {
-      window.cancelAnimationFrame(raf);
-      window.removeEventListener('resize', recomputeNoteAnchors);
-    };
+    return () => window.cancelAnimationFrame(raf);
   }, [
     recomputeNoteAnchors,
     settings.fontId,
     settings.fontSizePx,
     settings.paragraphGapEm,
     settings.lineWidthPercent,
-    orientation,
+    paperWidthPx,
     fontReadyTick,
   ]);
 
@@ -194,12 +341,26 @@ export function AslahReaderView({
     micNoticeTimerRef.current = window.setTimeout(() => {
       setMicNotice('');
       micNoticeTimerRef.current = null;
-    }, 2600);
+    }, 2800);
   }, []);
 
-  // پاکسازی صدا و تایمرها هنگام خروج
+  const handleRequestMicClick = async (e: React.MouseEvent) => {
+    e.stopPropagation();
+    const result = await requestMicrophonePermission();
+    setMicPerm(result);
+    if (result === 'granted') {
+      showTempNotice('دسترسی میکروفون فعال شد.');
+    } else if (result === 'denied') {
+      showTempNotice('لطفاً از تنظیمات مرورگر یا گوشی اجازه میکروفون را بدهید.');
+    } else {
+      showTempNotice('این مرورگر از ضبط صوت پشتیبانی نمی‌کند.');
+    }
+  };
+
+  // پاکسازی منابع هنگام خروج
   useEffect(() => {
     return () => {
+      cancelGlide();
       if (dwellTimerRef.current !== null) window.clearTimeout(dwellTimerRef.current);
       if (holdTimerRef.current !== null) window.clearTimeout(holdTimerRef.current);
       if (micNoticeTimerRef.current !== null) window.clearTimeout(micNoticeTimerRef.current);
@@ -216,9 +377,9 @@ export function AslahReaderView({
         mediaStreamRef.current = null;
       }
     };
-  }, []);
+  }, [cancelGlide]);
 
-  // کلیدهای میانبر دسکتاپ: Escape برای بستن تنظیمات، M برای باز کردن تنظیمات بدون دکمه اضافی
+  // کلیدهای میانبر دسکتاپ: Escape و M
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
@@ -237,16 +398,23 @@ export function AslahReaderView({
   }, [expandedNoteId, onBack, showSettings]);
 
   /**
-   * ردیابی هوشمند آخرین نقطه روی متن که بیش از ۲ ثانیه روی آن توقف شده است.
-   * فقط زمانی ذخیره می‌شود که بخش دیداری دقیقاً روی یکی از پاراگراف‌های متن باشد.
+   * ذخیره خودکار آخرین نقطه روی متن (توقف بیش از ۲ ثانیه).
+   * فقط زمانی ذخیره می‌شود که مرکز دید کاربر واقعاً روی متن کتاب باشد، نه در بیابان خالی اطراف.
    */
   const recordDwellIfOnText = useCallback(() => {
-    const scroller = scrollRef.current;
-    const container = contentRef.current;
-    if (!scroller || !container) return;
+    const vp = viewportRef.current;
+    if (!vp) return;
+    const cam = cameraRef.current;
+    if (cam.zoom < 0.35) return; // در نمای بسیار دور، نقطه خوانش بازنویسی نمی‌شود
 
-    const viewTop = scroller.scrollTop;
-    const viewMid = viewTop + scroller.clientHeight * 0.42;
+    const viewW = vp.clientWidth;
+    const viewH = vp.clientHeight;
+    const centerWorldX = (viewW / 2 - cam.panX) / cam.zoom;
+    const centerWorldY = (viewH * 0.44 - cam.panY) / cam.zoom;
+
+    // بررسی اینکه مرکز دید روی عرض متن است
+    const halfW = paperWidthPx / 2 + 48;
+    if (Math.abs(centerWorldX) > halfW) return;
 
     let hitIdx = -1;
     let offsetInP = 0;
@@ -256,25 +424,27 @@ export function AslahReaderView({
       if (!pEl) continue;
       const pTop = pEl.offsetTop;
       const pBottom = pTop + pEl.offsetHeight;
-      if (viewMid >= pTop - 18 && viewMid <= pBottom + 18) {
+      if (centerWorldY >= pTop - 22 && centerWorldY <= pBottom + 22) {
         hitIdx = i;
-        offsetInP = Math.max(0, Math.min(pEl.offsetHeight, viewMid - pTop));
+        offsetInP = Math.max(0, Math.min(pEl.offsetHeight, centerWorldY - pTop));
         break;
       }
     }
 
-    // اگر در فضای خالی بیرون از متن بود، ذخیره نشود
     if (hitIdx === -1) return;
 
-    const maxScroll = Math.max(1, scroller.scrollHeight - scroller.clientHeight);
+    const totalH = Math.max(1, articleRef.current?.offsetHeight || 1);
     onPositionSave(book.id, {
-      scrollTop: Math.round(viewTop),
+      scrollTop: Math.round(centerWorldY),
       paragraphIndex: hitIdx,
       offsetInParagraph: Math.round(offsetInP),
-      ratio: Number((viewTop / maxScroll).toFixed(4)),
+      ratio: Number((centerWorldY / totalH).toFixed(4)),
+      panX: Math.round(cam.panX),
+      panY: Math.round(cam.panY),
+      zoom: Number(cam.zoom.toFixed(4)),
       updatedAt: Date.now(),
     });
-  }, [book.id, onPositionSave]);
+  }, [book.id, onPositionSave, paperWidthPx]);
 
   const scheduleDwellCheck = useCallback(() => {
     if (dwellTimerRef.current !== null) {
@@ -293,24 +463,42 @@ export function AslahReaderView({
     };
   }, [book.id, scheduleDwellCheck]);
 
+  // پرش نرم به آخرین نقطه روی متن (حتی اگر تا ۲٪ در بیابان دور شده باشید)
   const handleJumpToLastPosition = () => {
-    const scroller = scrollRef.current;
-    if (!scroller || !savedPosition) return;
+    const vp = viewportRef.current;
+    if (!vp || !savedPosition) return;
+
+    const targetZoom = savedPosition.zoom
+      ? clampZoom(Math.max(0.55, savedPosition.zoom))
+      : 1;
+    const viewW = vp.clientWidth;
+    const viewH = vp.clientHeight;
     const pEl = paragraphRefs.current[savedPosition.paragraphIndex];
-    let targetTop = savedPosition.scrollTop;
+
     if (pEl) {
-      targetTop = Math.max(
-        0,
-        pEl.offsetTop + savedPosition.offsetInParagraph - scroller.clientHeight * 0.42
-      );
+      const worldY = pEl.offsetTop + savedPosition.offsetInParagraph;
+      glideCameraTo({
+        zoom: targetZoom,
+        panX:
+          typeof savedPosition.panX === 'number' && Math.abs(savedPosition.panX - viewW / 2) < viewW * 0.45
+            ? savedPosition.panX
+            : viewW / 2,
+        panY: viewH * 0.44 - worldY * targetZoom,
+      });
+    } else if (
+      typeof savedPosition.panX === 'number' &&
+      typeof savedPosition.panY === 'number'
+    ) {
+      glideCameraTo({
+        panX: savedPosition.panX,
+        panY: savedPosition.panY,
+        zoom: targetZoom,
+      });
     }
-    scroller.scrollTo({ top: targetTop, behavior: 'smooth' });
   };
 
-  /**
-   * یافتن نزدیک‌ترین پاراگراف برای مکان عمودی Y در کانتینر متن
-   */
-  const resolveParagraphAnchor = (localY: number): { paragraphIndex: number; offsetY: number } => {
+  // پیدا کردن نزدیک‌ترین پاراگراف به نقطه عمودی جهان
+  const resolveParagraphAnchor = (worldY: number): { paragraphIndex: number; offsetY: number } => {
     let bestIdx = 0;
     let bestDist = Infinity;
     for (let i = 0; i < paragraphRefs.current.length; i++) {
@@ -318,10 +506,10 @@ export function AslahReaderView({
       if (!pEl) continue;
       const top = pEl.offsetTop;
       const bottom = top + pEl.offsetHeight;
-      if (localY >= top && localY <= bottom) {
-        return { paragraphIndex: i, offsetY: localY - top };
+      if (worldY >= top && worldY <= bottom) {
+        return { paragraphIndex: i, offsetY: worldY - top };
       }
-      const dist = Math.min(Math.abs(localY - top), Math.abs(localY - bottom));
+      const dist = Math.min(Math.abs(worldY - top), Math.abs(worldY - bottom));
       if (dist < bestDist) {
         bestDist = dist;
         bestIdx = i;
@@ -330,20 +518,8 @@ export function AslahReaderView({
     const pEl = paragraphRefs.current[bestIdx];
     return {
       paragraphIndex: bestIdx,
-      offsetY: pEl ? Math.max(0, localY - pEl.offsetTop) : localY,
+      offsetY: pEl ? Math.max(0, worldY - pEl.offsetTop) : worldY,
     };
-  };
-
-  // تبدیل مختصات فیزیکی صفحه‌لمسی به مختصات عمودی محلی داخل محتوای قابل اسکرول
-  const getLocalContentY = (clientX: number, clientY: number): number => {
-    const scroller = scrollRef.current;
-    if (!scroller) return 0;
-    const rect = scroller.getBoundingClientRect();
-    if (isCssRotated) {
-      // در چرخش ۹۰ درجه ساعتگرد: بالا = rect.right و پایین = rect.left
-      return scroller.scrollTop + (rect.right - clientX);
-    }
-    return scroller.scrollTop + (clientY - rect.top);
   };
 
   const stopRecordingAndSave = useCallback(() => {
@@ -432,15 +608,18 @@ export function AslahReaderView({
         !navigator.mediaDevices?.getUserMedia ||
         typeof MediaRecorder === 'undefined'
       ) {
+        setMicPerm('unsupported');
         showTempNotice('ضبط صوت در این مرورگر پشتیبانی نمی‌شود.');
         return;
       }
 
       try {
         const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-        // اگر کاربر قبل از دریافت مجوز میکروفون دستش را برداشته باشد، فوراً متوقف شود
-        if (!holdStartRef.current) {
+        setMicPerm('granted');
+        // اگر کاربر در حین نمایش پنجره اجازه دستش را برداشته، ضبط متوقف می‌شود اما اجازه گرفته‌شده باقی می‌ماند
+        if (!holdActiveRef.current) {
           stream.getTracks().forEach((tr) => tr.stop());
+          showTempNotice('میکروفون آماده است؛ دوباره نگه دارید تا ضبط شود.');
           return;
         }
         mediaStreamRef.current = stream;
@@ -455,7 +634,8 @@ export function AslahReaderView({
         recorder.start();
         setRecordingOverlay(overlay);
       } catch {
-        showTempNotice('دسترسی به میکروفون رد شد.');
+        setMicPerm('denied');
+        showTempNotice('اجازه میکروفون داده نشد. روی آیکون میکروفون بالای صفحه بزنید.');
       }
     },
     [showTempNotice]
@@ -466,86 +646,137 @@ export function AslahReaderView({
       window.clearTimeout(holdTimerRef.current);
       holdTimerRef.current = null;
     }
-    holdStartRef.current = null;
+    holdActiveRef.current = null;
   };
 
-  // تشخیص لمس: دوبار ضربه دو انگشتی (تنظیمات) + نگه داشتن انگشت (ضبط صوت)
+  // --- ژست‌های لمسی بوم بی‌نهایت: پن آزاد ۱ انگشتی + پینچ/زوم ۲ انگشتی + دابل‌تب ۲ انگشتی + نگه‌داشتن برای ضبط ---
   const handleTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
     if (showSettings) return;
     const target = e.target as HTMLElement | null;
     if (target && target.closest('[data-aslah-control="true"]')) return;
 
+    cancelGlide();
+
     if (e.touches.length === 2) {
       cancelHoldTimer();
-      if (recordingOverlay) stopRecordingAndSave();
-      const [t1, t2] = [e.touches[0], e.touches[1]];
-      twoFingerDownRef.current = {
-        time: Date.now(),
-        x1: t1.clientX,
-        y1: t1.clientY,
-        x2: t2.clientX,
-        y2: t2.clientY,
+      panDragRef.current = null;
+      if (mediaRecorderRef.current) {
+        stopRecordingAndSave();
+      }
+      const p1 = clientToLocal(e.touches[0].clientX, e.touches[0].clientY);
+      const p2 = clientToLocal(e.touches[1].clientX, e.touches[1].clientY);
+      const dist = Math.hypot(p2.lx - p1.lx, p2.ly - p1.ly);
+      pinchRef.current = {
+        lastDist: Math.max(10, dist),
+        lastMidLx: (p1.lx + p2.lx) / 2,
+        lastMidLy: (p1.ly + p2.ly) / 2,
+        startTime: Date.now(),
+        maxMove: 0,
       };
       return;
     }
 
     if (e.touches.length === 1) {
-      const t = e.touches[0];
-      const localY = getLocalContentY(t.clientX, t.clientY);
-      const anchor = resolveParagraphAnchor(localY);
-      holdStartRef.current = {
-        x: t.clientX,
-        y: t.clientY,
-        localY,
+      const p = clientToLocal(e.touches[0].clientX, e.touches[0].clientY);
+      panDragRef.current = { lastLx: p.lx, lastLy: p.ly, moved: false };
+
+      const cam = cameraRef.current;
+      const worldY = (p.ly - cam.panY) / cam.zoom;
+      const anchor = resolveParagraphAnchor(worldY);
+      holdActiveRef.current = {
+        lx: p.lx,
+        ly: p.ly,
+        worldY,
         pIdx: anchor.paragraphIndex,
         pOff: anchor.offsetY,
       };
       if (holdTimerRef.current !== null) window.clearTimeout(holdTimerRef.current);
       holdTimerRef.current = window.setTimeout(() => {
         holdTimerRef.current = null;
-        if (!holdStartRef.current) return;
+        if (!holdActiveRef.current) return;
         const meta: RecordingOverlay = {
-          anchorY: holdStartRef.current.localY,
-          paragraphIndex: holdStartRef.current.pIdx,
-          offsetY: holdStartRef.current.pOff,
+          anchorY: holdActiveRef.current.worldY,
+          paragraphIndex: holdActiveRef.current.pIdx,
+          offsetY: holdActiveRef.current.pOff,
         };
+        panDragRef.current = null;
         void startRecordingAt(meta);
-      }, 430);
+      }, 420);
     }
   };
 
   const handleTouchMove = (e: React.TouchEvent<HTMLDivElement>) => {
-    if (e.touches.length === 1 && holdStartRef.current && !mediaRecorderRef.current) {
-      const t = e.touches[0];
-      const dist = Math.hypot(
-        t.clientX - holdStartRef.current.x,
-        t.clientY - holdStartRef.current.y
-      );
-      if (dist > 12) {
-        cancelHoldTimer();
-      }
+    if (showSettings) return;
+
+    // زوم و جابه‌جایی همزمان با دو انگشت
+    if (e.touches.length === 2 && pinchRef.current) {
+      const p1 = clientToLocal(e.touches[0].clientX, e.touches[0].clientY);
+      const p2 = clientToLocal(e.touches[1].clientX, e.touches[1].clientY);
+      const dist = Math.max(10, Math.hypot(p2.lx - p1.lx, p2.ly - p1.ly));
+      const midLx = (p1.lx + p2.lx) / 2;
+      const midLy = (p1.ly + p2.ly) / 2;
+
+      const prev = pinchRef.current;
+      const distDelta = Math.abs(dist - prev.lastDist);
+      const midDelta = Math.hypot(midLx - prev.lastMidLx, midLy - prev.lastMidLy);
+      prev.maxMove += distDelta + midDelta;
+
+      const cam = cameraRef.current;
+      const ratio = dist / prev.lastDist;
+      const nextZoom = clampZoom(cam.zoom * ratio);
+      const worldX = (prev.lastMidLx - cam.panX) / cam.zoom;
+      const worldY = (prev.lastMidLy - cam.panY) / cam.zoom;
+
+      applyCameraImmediate({
+        zoom: nextZoom,
+        panX: midLx - worldX * nextZoom,
+        panY: midLy - worldY * nextZoom,
+      });
+
+      prev.lastDist = dist;
+      prev.lastMidLx = midLx;
+      prev.lastMidLy = midLy;
+      scheduleDwellCheck();
+      return;
     }
-    if (e.touches.length === 2 && twoFingerDownRef.current) {
-      const [t1, t2] = [e.touches[0], e.touches[1]];
-      const move1 = Math.hypot(
-        t1.clientX - twoFingerDownRef.current.x1,
-        t1.clientY - twoFingerDownRef.current.y1
-      );
-      const move2 = Math.hypot(
-        t2.clientX - twoFingerDownRef.current.x2,
-        t2.clientY - twoFingerDownRef.current.y2
-      );
-      if (move1 > 28 || move2 > 28) {
-        twoFingerDownRef.current = null;
+
+    // جابه‌جایی آزاد در همه جهات با یک انگشت (تا زمانی که ضبط شروع نشده باشد)
+    if (e.touches.length === 1 && panDragRef.current && !mediaRecorderRef.current) {
+      const p = clientToLocal(e.touches[0].clientX, e.touches[0].clientY);
+      const dx = p.lx - panDragRef.current.lastLx;
+      const dy = p.ly - panDragRef.current.lastLy;
+      panDragRef.current.lastLx = p.lx;
+      panDragRef.current.lastLy = p.ly;
+
+      if (holdActiveRef.current) {
+        const total = Math.hypot(
+          p.lx - holdActiveRef.current.lx,
+          p.ly - holdActiveRef.current.ly
+        );
+        if (total > 10) {
+          cancelHoldTimer();
+          panDragRef.current.moved = true;
+        }
+      }
+
+      if (panDragRef.current.moved || Math.hypot(dx, dy) > 1.5) {
+        const cam = cameraRef.current;
+        applyCameraImmediate({
+          zoom: cam.zoom,
+          panX: cam.panX + dx,
+          panY: cam.panY + dy,
+        });
+        scheduleDwellCheck();
       }
     }
   };
 
   const handleTouchEnd = (e: React.TouchEvent<HTMLDivElement>) => {
-    if (twoFingerDownRef.current && e.touches.length === 0) {
-      const elapsed = Date.now() - twoFingerDownRef.current.time;
-      twoFingerDownRef.current = null;
-      if (elapsed < 360) {
+    if (pinchRef.current && e.touches.length < 2) {
+      const p = pinchRef.current;
+      pinchRef.current = null;
+      const elapsed = Date.now() - p.startTime;
+      if (elapsed < 340 && p.maxMove < 26) {
         const now = Date.now();
         if (now - lastTwoFingerTapRef.current < 560) {
           lastTwoFingerTapRef.current = 0;
@@ -553,61 +784,131 @@ export function AslahReaderView({
         } else {
           lastTwoFingerTapRef.current = now;
         }
+      } else {
+        setCamera({ ...cameraRef.current });
+        scheduleDwellCheck();
       }
       return;
     }
 
-    if (mediaRecorderRef.current) {
-      stopRecordingAndSave();
-      holdStartRef.current = null;
-      return;
+    if (e.touches.length === 0) {
+      if (mediaRecorderRef.current) {
+        stopRecordingAndSave();
+        holdActiveRef.current = null;
+        return;
+      }
+      if (panDragRef.current?.moved) {
+        setCamera({ ...cameraRef.current });
+        scheduleDwellCheck();
+      }
+      panDragRef.current = null;
+      cancelHoldTimer();
     }
-    cancelHoldTimer();
   };
 
-  // پشتیبانی دسکتاپ: نگه داشتن کلیک ماوس برای ضبط صوت
+  // --- کنترل ماوس و چرخ ماوس (دسکتاپ) ---
   const handleMouseDown = (e: React.MouseEvent<HTMLDivElement>) => {
     if (e.button !== 0 || showSettings) return;
     const target = e.target as HTMLElement | null;
     if (target && target.closest('[data-aslah-control="true"]')) return;
-    const localY = getLocalContentY(e.clientX, e.clientY);
-    const anchor = resolveParagraphAnchor(localY);
-    holdStartRef.current = {
-      x: e.clientX,
-      y: e.clientY,
-      localY,
+
+    cancelGlide();
+    const p = clientToLocal(e.clientX, e.clientY);
+    mouseDownRef.current = { lastLx: p.lx, lastLy: p.ly, moved: false };
+
+    const cam = cameraRef.current;
+    const worldY = (p.ly - cam.panY) / cam.zoom;
+    const anchor = resolveParagraphAnchor(worldY);
+    holdActiveRef.current = {
+      lx: p.lx,
+      ly: p.ly,
+      worldY,
       pIdx: anchor.paragraphIndex,
       pOff: anchor.offsetY,
     };
     if (holdTimerRef.current !== null) window.clearTimeout(holdTimerRef.current);
     holdTimerRef.current = window.setTimeout(() => {
       holdTimerRef.current = null;
-      if (!holdStartRef.current) return;
+      if (!holdActiveRef.current) return;
+      mouseDownRef.current = null;
       void startRecordingAt({
-        anchorY: holdStartRef.current.localY,
-        paragraphIndex: holdStartRef.current.pIdx,
-        offsetY: holdStartRef.current.pOff,
+        anchorY: holdActiveRef.current.worldY,
+        paragraphIndex: holdActiveRef.current.pIdx,
+        offsetY: holdActiveRef.current.pOff,
       });
-    }, 500);
+    }, 480);
   };
 
   const handleMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
-    if (!holdStartRef.current || mediaRecorderRef.current) return;
-    if (
-      Math.hypot(e.clientX - holdStartRef.current.x, e.clientY - holdStartRef.current.y) > 10
-    ) {
-      cancelHoldTimer();
+    if (!mouseDownRef.current || mediaRecorderRef.current) return;
+    const p = clientToLocal(e.clientX, e.clientY);
+    const dx = p.lx - mouseDownRef.current.lastLx;
+    const dy = p.ly - mouseDownRef.current.lastLy;
+    mouseDownRef.current.lastLx = p.lx;
+    mouseDownRef.current.lastLy = p.ly;
+
+    if (holdActiveRef.current) {
+      const dist = Math.hypot(
+        p.lx - holdActiveRef.current.lx,
+        p.ly - holdActiveRef.current.ly
+      );
+      if (dist > 8) {
+        cancelHoldTimer();
+        mouseDownRef.current.moved = true;
+      }
+    }
+
+    if (mouseDownRef.current.moved) {
+      const cam = cameraRef.current;
+      applyCameraImmediate({
+        zoom: cam.zoom,
+        panX: cam.panX + dx,
+        panY: cam.panY + dy,
+      });
+      scheduleDwellCheck();
     }
   };
 
   const handleMouseUp = () => {
     if (mediaRecorderRef.current) {
       stopRecordingAndSave();
-      holdStartRef.current = null;
+      holdActiveRef.current = null;
       return;
     }
+    if (mouseDownRef.current?.moved) {
+      setCamera({ ...cameraRef.current });
+      scheduleDwellCheck();
+    }
+    mouseDownRef.current = null;
     cancelHoldTimer();
   };
+
+  // زوم بی‌نهایت با چرخ ماوس یا ترکپد حول موقعیت اشاره‌گر
+  useEffect(() => {
+    const vp = viewportRef.current;
+    if (!vp) return;
+    const onWheel = (e: WheelEvent) => {
+      if (showSettings) return;
+      e.preventDefault();
+      cancelGlide();
+      const p = clientToLocal(e.clientX, e.clientY);
+      const cam = cameraRef.current;
+      const factor = Math.exp(-e.deltaY * 0.0022);
+      const nextZoom = clampZoom(cam.zoom * factor);
+      const worldX = (p.lx - cam.panX) / cam.zoom;
+      const worldY = (p.ly - cam.panY) / cam.zoom;
+
+      const next: CameraState = {
+        zoom: nextZoom,
+        panX: p.lx - worldX * nextZoom,
+        panY: p.ly - worldY * nextZoom,
+      };
+      applyCameraImmediate(next);
+      scheduleDwellCheck();
+    };
+    vp.addEventListener('wheel', onWheel, { passive: false });
+    return () => vp.removeEventListener('wheel', onWheel);
+  }, [applyCameraImmediate, cancelGlide, clientToLocal, scheduleDwellCheck, showSettings]);
 
   // پخش / توقف صوت
   const handleTogglePlay = async (note: AslahVoiceNote) => {
@@ -648,7 +949,7 @@ export function AslahReaderView({
     }
   };
 
-  // حذف فوری بدون تایید
+  // حذف فوری بدون نیاز به تایید
   const handleInstantDelete = (noteId: string) => {
     if (playingNoteId === noteId && audioElRef.current) {
       audioElRef.current.pause();
@@ -660,7 +961,7 @@ export function AslahReaderView({
     onDeleteVoiceNote(noteId);
   };
 
-  // کشیدن خط بالا، خط پایین یا کل نوار آستانه (سازگار با حالت افقی CSS-rotated)
+  // کشیدن خط بالا، پایین یا کل نوار آستانه متناسب با زوم فعلی و چرخش صفحه
   const startThresholdDrag = (
     e: React.PointerEvent<HTMLElement>,
     note: AslahVoiceNote,
@@ -670,6 +971,8 @@ export function AslahReaderView({
     e.stopPropagation();
     e.preventDefault();
     cancelHoldTimer();
+    panDragRef.current = null;
+    mouseDownRef.current = null;
 
     let lastX = e.clientX;
     let lastY = e.clientY;
@@ -678,19 +981,19 @@ export function AslahReaderView({
     let curShift = note.bandShiftPx;
 
     const onMove = (ev: PointerEvent) => {
-      // در چرخش ۹۰ درجه ساعتگرد، حرکت به سمت پایین دیداری = کاهش clientX
-      const dy = isCssRotated ? -(ev.clientX - lastX) : ev.clientY - lastY;
+      const screenDy = isCssRotated ? -(ev.clientX - lastX) : ev.clientY - lastY;
       lastX = ev.clientX;
       lastY = ev.clientY;
+      const worldDy = screenDy / Math.max(0.05, cameraRef.current.zoom);
 
       if (part === 'top') {
-        curTop = Math.min(curBottom - 16, Math.max(-240, curTop + dy));
+        curTop = Math.min(curBottom - 16, Math.max(-420, curTop + worldDy));
         onUpdateVoiceNote(note.id, { topOffsetPx: Math.round(curTop) });
       } else if (part === 'bottom') {
-        curBottom = Math.max(curTop + 16, Math.min(240, curBottom + dy));
+        curBottom = Math.max(curTop + 16, Math.min(420, curBottom + worldDy));
         onUpdateVoiceNote(note.id, { bottomOffsetPx: Math.round(curBottom) });
       } else {
-        curShift = Math.max(-220, Math.min(220, curShift + dy));
+        curShift = Math.max(-420, Math.min(420, curShift + worldDy));
         onUpdateVoiceNote(note.id, { bandShiftPx: Math.round(curShift) });
       }
     };
@@ -708,9 +1011,7 @@ export function AslahReaderView({
 
   const handleAudioIconTap = (note: AslahVoiceNote, e: React.MouseEvent) => {
     e.stopPropagation();
-    if (settings.playbackVisibility === 'visible') {
-      return;
-    }
+    if (settings.playbackVisibility === 'visible') return;
     const now = Date.now();
     if (
       lastNoteTapRef.current.id === note.id &&
@@ -723,23 +1024,24 @@ export function AslahReaderView({
     }
   };
 
-  const thresholdWidthPercent =
+  const thresholdWidthPx =
     settings.thresholdLengthMode === 'manual'
-      ? settings.thresholdManualWidthPercent
-      : settings.lineWidthPercent;
+      ? Math.round(
+          Math.min(Math.max(340, baseViewportW), 920) *
+            (settings.thresholdManualWidthPercent / 100)
+        )
+      : paperWidthPx;
 
   const subtleBtnClass = isDarkBg
     ? 'bg-black/25 text-white/75 hover:bg-black/45 hover:text-white'
     : 'bg-white/65 text-[#2d3b38]/70 hover:bg-white/95 hover:text-[#143934]';
 
-  const scrollTouchClass = isCssRotated ? 'touch-auto' : 'touch-pan-y';
-
   return (
     <div
       style={{ backgroundColor: settings.bgColor, color: settings.textColor }}
-      className="relative h-full w-full overflow-hidden select-text"
+      className="relative h-full w-full overflow-hidden select-none"
     >
-      {/* دو آیکون ظریف شناور: بازگشت (راست) و رفتن به آخرین نقطه > ۲ ثانیه (چپ) */}
+      {/* آیکون‌های ظریف شناور: بازگشت (راست)، میکروفون در صورت نبود مجوز و پرش به آخرین نقطه (چپ) */}
       <button
         type="button"
         data-aslah-control="true"
@@ -751,37 +1053,46 @@ export function AslahReaderView({
         <ArrowRight className="h-4 w-4" aria-hidden="true" />
       </button>
 
-      <button
-        type="button"
-        data-aslah-control="true"
-        disabled={!savedPosition}
-        onClick={handleJumpToLastPosition}
-        aria-label="رفتن به آخرین نقطه مطالعه"
-        title={
-          savedPosition
-            ? 'پرش به آخرین نقطه (بیش از ۲ ثانیه توقف)'
-            : 'هنوز نقطه‌ای ثبت نشده است'
-        }
-        className={`absolute top-2.5 left-2.5 z-30 inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full backdrop-blur-[2px] transition-colors disabled:cursor-default disabled:opacity-25 ${subtleBtnClass}`}
-      >
-        <History className="h-4 w-4" aria-hidden="true" />
-      </button>
+      <div className="absolute top-2.5 left-2.5 z-30 flex items-center gap-1.5">
+        {micPerm !== 'granted' && micPerm !== 'unsupported' && (
+          <button
+            type="button"
+            data-aslah-control="true"
+            onClick={(e) => void handleRequestMicClick(e)}
+            aria-label="فعال‌سازی دسترسی میکروفون"
+            title="فعال‌سازی دسترسی میکروفون"
+            className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full bg-[#b91c1c]/85 text-white shadow-sm backdrop-blur-[2px] transition-colors hover:bg-[#991b1b]"
+          >
+            <Mic className="h-4 w-4" aria-hidden="true" />
+          </button>
+        )}
+
+        <button
+          type="button"
+          data-aslah-control="true"
+          disabled={!savedPosition}
+          onClick={handleJumpToLastPosition}
+          aria-label="رفتن به آخرین نقطه مطالعه"
+          title={
+            savedPosition
+              ? 'پرش به آخرین نقطه (بیش از ۲ ثانیه توقف)'
+              : 'هنوز نقطه‌ای ثبت نشده است'
+          }
+          className={`inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full backdrop-blur-[2px] transition-colors disabled:cursor-default disabled:opacity-25 ${subtleBtnClass}`}
+        >
+          <History className="h-4 w-4" aria-hidden="true" />
+        </button>
+      </div>
 
       {micNotice && (
-        <div className="pointer-events-none absolute top-12 left-1/2 z-40 -translate-x-1/2 rounded-full bg-black/75 px-3.5 py-1 text-xs font-medium text-white shadow-md">
+        <div className="pointer-events-none absolute top-12 left-1/2 z-40 -translate-x-1/2 whitespace-nowrap rounded-full bg-black/75 px-3.5 py-1 text-xs font-medium text-white shadow-md">
           {micNotice}
         </div>
       )}
 
-      {/* بوم خالی و آرام متن کتاب */}
+      {/* بوم بیابانی بی‌نهایت: پن آزاد در همه جهات + زوم بسیار وسیع تا ۲٪ */}
       <div
-        ref={scrollRef}
-        onScroll={() => {
-          scheduleDwellCheck();
-          if (expandedNoteId && settings.playbackVisibility === 'hidden') {
-            // حفظ سادگی صفحه هنگام اسکرول (آیکون‌های باز تنها با دبل‌کلیک بسته می‌شوند یا کاربر لمس بیرون)
-          }
-        }}
+        ref={viewportRef}
         onClick={(e) => {
           const target = e.target as HTMLElement | null;
           if (
@@ -801,237 +1112,238 @@ export function AslahReaderView({
         onMouseMove={handleMouseMove}
         onMouseUp={handleMouseUp}
         onMouseLeave={handleMouseUp}
-        className={`relative h-full w-full overflow-y-auto overscroll-contain ${scrollTouchClass}`}
+        className="relative h-full w-full touch-none overflow-hidden cursor-grab active:cursor-grabbing"
       >
         <div
-          ref={contentRef}
-          className="relative min-h-full w-full py-14 sm:py-16"
+          ref={worldRef}
+          dir="ltr"
+          style={{
+            transform: `translate3d(${camera.panX}px, ${camera.panY}px, 0) scale(${camera.zoom})`,
+            transformOrigin: '0 0',
+          }}
+          className="absolute top-0 left-0 h-0 w-0 will-change-transform"
         >
-          {/* نشانگر میکروفون کمرنگ + نبض ملایم هنگام نگه داشتن انگشت و ضبط */}
-          {recordingOverlay && (
-            <div
-              aria-live="polite"
-              style={{ top: recordingOverlay.anchorY }}
-              className="pointer-events-none absolute right-2 z-30 -translate-y-1/2"
-            >
-              <div className="relative flex h-10 w-10 items-center justify-center">
-                <span
-                  aria-hidden="true"
-                  className="absolute inset-0 animate-ping rounded-full bg-[#b91c1c]/20"
-                />
-                <span className="relative flex h-8 w-8 items-center justify-center rounded-full bg-[#b91c1c]/15 text-[#b91c1c]/65 backdrop-blur-[1px]">
-                  <Mic className="h-4 w-4" aria-hidden="true" />
-                </span>
+          {/* متن خالص رها در مرکز بیابان (از -paperWidth/2 تا +paperWidth/2) */}
+          <article
+            ref={articleRef}
+            dir="rtl"
+            style={{
+              width: `${paperWidthPx}px`,
+              left: `${-paperWidthPx / 2}px`,
+              fontFamily: activeFontFamily,
+              fontSize: `${settings.fontSizePx}px`,
+            }}
+            className="absolute top-0 px-4 text-right leading-[1.95]"
+          >
+            {/* نشانگر میکروفون کمرنگ + نبض ملایم هنگام ضبط */}
+            {recordingOverlay && (
+              <div
+                aria-live="polite"
+                style={{ top: recordingOverlay.anchorY }}
+                className="pointer-events-none absolute -right-11 z-30 -translate-y-1/2"
+              >
+                <div className="relative flex h-10 w-10 items-center justify-center">
+                  <span
+                    aria-hidden="true"
+                    className="absolute inset-0 animate-ping rounded-full bg-[#b91c1c]/20"
+                  />
+                  <span className="relative flex h-8 w-8 items-center justify-center rounded-full bg-[#b91c1c]/15 text-[#b91c1c]/65">
+                    <Mic className="h-4 w-4" aria-hidden="true" />
+                  </span>
+                </div>
               </div>
-            </div>
-          )}
+            )}
 
-          {/* صوت‌های ذخیره‌شده و خطوط تراز (آستانه) */}
-          {voiceNotes.map((note) => {
-            const anchorY = noteAnchorsY[note.id] ?? note.fallbackY;
-            const centerY = anchorY + note.bandShiftPx;
-            const topY = centerY + note.topOffsetPx;
-            const bottomY = centerY + note.bottomOffsetPx;
-            const bandHeight = Math.max(12, bottomY - topY);
-            const controlsVisible =
-              settings.playbackVisibility === 'visible' ||
-              expandedNoteId === note.id;
-            const showThreshold =
-              note.hasThreshold || settings.thresholdEnabled;
-            const isPlaying = playingNoteId === note.id;
-            const isUnlocked = !note.isLocked;
+            {/* صوت‌های ذخیره‌شده و خطوط آستانه همراه با متن روی بوم بی‌نهایت */}
+            {voiceNotes.map((note) => {
+              const anchorY = noteAnchorsY[note.id] ?? note.fallbackY;
+              const centerY = anchorY + note.bandShiftPx;
+              const topY = centerY + note.topOffsetPx;
+              const bottomY = centerY + note.bottomOffsetPx;
+              const bandHeight = Math.max(12, bottomY - topY);
+              const controlsVisible =
+                settings.playbackVisibility === 'visible' ||
+                expandedNoteId === note.id;
+              const showThreshold =
+                note.hasThreshold || settings.thresholdEnabled;
+              const isPlaying = playingNoteId === note.id;
+              const isUnlocked = !note.isLocked;
 
-            return (
-              <div key={note.id}>
-                {/* خطوط تراز دوخطی و هاله بین آن‌ها */}
-                {showThreshold && (
+              return (
+                <div key={note.id}>
+                  {/* خطوط موازی آستانه و هاله */}
+                  {showThreshold && (
+                    <div
+                      data-aslah-control="true"
+                      style={{
+                        top: topY,
+                        height: bandHeight,
+                        width: `${thresholdWidthPx}px`,
+                        left: '50%',
+                        transform: 'translateX(-50%)',
+                      }}
+                      className={`absolute z-10 ${
+                        isUnlocked ? 'pointer-events-auto' : 'pointer-events-none'
+                      }`}
+                    >
+                      {settings.thresholdHaloEnabled && (
+                        <div
+                          style={{ backgroundColor: hexToRgba(note.color, 0.14) }}
+                          className="absolute inset-0"
+                        />
+                      )}
+
+                      <div
+                        onPointerDown={(e) => startThresholdDrag(e, note, 'top')}
+                        style={{
+                          height: settings.thresholdThicknessPx,
+                          backgroundColor: note.color,
+                        }}
+                        className={`absolute inset-x-0 top-0 ${
+                          isUnlocked
+                            ? 'touch-none cursor-ns-resize after:absolute after:inset-x-0 after:-top-3 after:-bottom-3 after:content-[""]'
+                            : ''
+                        }`}
+                      />
+
+                      <div
+                        onPointerDown={(e) => startThresholdDrag(e, note, 'bottom')}
+                        style={{
+                          height: settings.thresholdThicknessPx,
+                          backgroundColor: note.color,
+                        }}
+                        className={`absolute inset-x-0 bottom-0 ${
+                          isUnlocked
+                            ? 'touch-none cursor-ns-resize after:absolute after:inset-x-0 after:-top-3 after:-bottom-3 after:content-[""]'
+                            : ''
+                        }`}
+                      />
+
+                      {isUnlocked && (
+                        <div className="absolute -top-9 left-1/2 flex -translate-x-1/2 items-center gap-1 rounded-full bg-white/95 px-2 py-0.5 shadow-md ring-1 ring-black/10">
+                          <button
+                            type="button"
+                            onPointerDown={(e) => startThresholdDrag(e, note, 'band')}
+                            aria-label="جابه‌جایی کل تراز"
+                            title="برای جابه‌جایی بکشید"
+                            className="inline-flex h-6 w-6 touch-none cursor-grab items-center justify-center rounded-full text-[#35625b] active:cursor-grabbing"
+                          >
+                            <GripHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onUpdateVoiceNote(note.id, {
+                                isLocked: true,
+                                hasThreshold: true,
+                              });
+                            }}
+                            aria-label="تایید و قفل تراز"
+                            title="تایید ترازبندی"
+                            className="inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-full bg-[#15803d] text-white"
+                          >
+                            <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {/* آیکون صوت پررنگ + کنترل‌های پخش/قفل/حذف فوری */}
                   <div
                     data-aslah-control="true"
-                    style={{
-                      top: topY,
-                      height: bandHeight,
-                      width: `${thresholdWidthPercent}%`,
-                      left: '50%',
-                      transform: 'translateX(-50%)',
-                    }}
-                    className={`absolute z-10 ${
-                      isUnlocked ? 'pointer-events-auto' : 'pointer-events-none'
-                    }`}
+                    style={{ top: centerY }}
+                    className="absolute -right-10 z-20 flex -translate-y-1/2 items-center gap-1"
                   >
-                    {/* هاله کمرنگ بین دو خط */}
-                    {settings.thresholdHaloEnabled && (
-                      <div
-                        style={{ backgroundColor: hexToRgba(note.color, 0.14) }}
-                        className="absolute inset-0"
-                      />
-                    )}
+                    <button
+                      type="button"
+                      onClick={(e) => handleAudioIconTap(note, e)}
+                      aria-label="یادداشت صوتی"
+                      title={
+                        settings.playbackVisibility === 'hidden'
+                          ? 'دوبار ضربه برای پخش و حذف'
+                          : 'یادداشت صوتی'
+                      }
+                      style={{ backgroundColor: note.color }}
+                      className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-full text-white shadow-sm ring-2 ring-white/80 transition-transform active:scale-95"
+                    >
+                      <Volume2 className="h-3.5 w-3.5" aria-hidden="true" />
+                    </button>
 
-                    {/* خط بالا (قابل کشیدن در حالت قفل باز) */}
-                    <div
-                      onPointerDown={(e) => startThresholdDrag(e, note, 'top')}
-                      style={{
-                        height: settings.thresholdThicknessPx,
-                        backgroundColor: note.color,
-                      }}
-                      className={`absolute inset-x-0 top-0 ${
-                        isUnlocked
-                          ? 'touch-none cursor-ns-resize after:absolute after:inset-x-0 after:-top-3 after:-bottom-3 after:content-[""]'
-                          : ''
-                      }`}
-                    />
-
-                    {/* خط پایین (قابل کشیدن در حالت قفل باز) */}
-                    <div
-                      onPointerDown={(e) => startThresholdDrag(e, note, 'bottom')}
-                      style={{
-                        height: settings.thresholdThicknessPx,
-                        backgroundColor: note.color,
-                      }}
-                      className={`absolute inset-x-0 bottom-0 ${
-                        isUnlocked
-                          ? 'touch-none cursor-ns-resize after:absolute after:inset-x-0 after:-top-3 after:-bottom-3 after:content-[""]'
-                          : ''
-                      }`}
-                    />
-
-                    {/* دستگیره جابه‌جایی کل نوار + تایید تیک در حالت باز بودن قفل */}
-                    {isUnlocked && (
-                      <div className="absolute -top-8 left-1/2 flex -translate-x-1/2 items-center gap-1 rounded-full bg-white/95 px-2 py-0.5 shadow-md ring-1 ring-black/10">
-                        <button
-                          type="button"
-                          onPointerDown={(e) => startThresholdDrag(e, note, 'band')}
-                          aria-label="جابه‌جایی کل تراز"
-                          title="برای جابه‌جایی بکشید"
-                          className="inline-flex h-6 w-6 touch-none cursor-grab items-center justify-center rounded-full text-[#35625b] active:cursor-grabbing"
-                        >
-                          <GripHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
-                        </button>
+                    {controlsVisible && (
+                      <div className="flex items-center gap-1 rounded-full bg-white/95 px-1.5 py-0.5 text-[#143934] shadow-md ring-1 ring-black/10">
                         <button
                           type="button"
                           onClick={(e) => {
                             e.stopPropagation();
-                            onUpdateVoiceNote(note.id, {
-                              isLocked: true,
-                              hasThreshold: true,
-                            });
+                            void handleTogglePlay(note);
                           }}
-                          aria-label="تایید و قفل تراز"
-                          title="تایید ترازبندی"
-                          className="inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-full bg-[#15803d] text-white"
+                          aria-label={isPlaying ? 'توقف پخش' : 'پخش صوت'}
+                          title={isPlaying ? 'توقف' : 'پخش'}
+                          className="inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-full bg-[#163d38] text-white"
                         >
-                          <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                          {isPlaying ? (
+                            <Pause className="h-3 w-3" aria-hidden="true" />
+                          ) : (
+                            <Play className="h-3 w-3 fill-current" aria-hidden="true" />
+                          )}
+                        </button>
+
+                        {showThreshold && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onUpdateVoiceNote(note.id, {
+                                isLocked: !note.isLocked,
+                                hasThreshold: true,
+                              });
+                            }}
+                            aria-label={
+                              note.isLocked
+                                ? 'باز کردن قفل ترازبندی'
+                                : 'قفل کردن ترازبندی'
+                            }
+                            title={
+                              note.isLocked
+                                ? 'باز کردن قفل جابه‌جایی تراز'
+                                : 'قفل تراز'
+                            }
+                            className={`inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-full ${
+                              note.isLocked
+                                ? 'bg-[#eef3f2] text-[#35625b]'
+                                : 'bg-[#fef3c7] text-[#b45309]'
+                            }`}
+                          >
+                            {note.isLocked ? (
+                              <Lock className="h-3 w-3" aria-hidden="true" />
+                            ) : (
+                              <Unlock className="h-3 w-3" aria-hidden="true" />
+                            )}
+                          </button>
+                        )}
+
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleInstantDelete(note.id);
+                          }}
+                          aria-label="حذف صوت"
+                          title="حذف فوری"
+                          className="inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-full text-[#b91c1c] hover:bg-red-50"
+                        >
+                          <Trash2 className="h-3 w-3" aria-hidden="true" />
                         </button>
                       </div>
                     )}
                   </div>
-                )}
-
-                {/* آیکون صوت پررنگ + کنترل‌های پخش/حذف/قفل */}
-                <div
-                  data-aslah-control="true"
-                  style={{ top: centerY }}
-                  className="absolute right-1.5 z-20 flex -translate-y-1/2 items-center gap-1"
-                >
-                  <button
-                    type="button"
-                    onClick={(e) => handleAudioIconTap(note, e)}
-                    aria-label="یادداشت صوتی"
-                    title={
-                      settings.playbackVisibility === 'hidden'
-                        ? 'دوبار ضربه برای پخش و حذف'
-                        : 'یادداشت صوتی'
-                    }
-                    style={{
-                      backgroundColor: note.color,
-                    }}
-                    className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-full text-white shadow-sm ring-2 ring-white/80 transition-transform active:scale-95"
-                  >
-                    <Volume2 className="h-3.5 w-3.5" aria-hidden="true" />
-                  </button>
-
-                  {controlsVisible && (
-                    <div className="flex items-center gap-1 rounded-full bg-white/95 px-1.5 py-0.5 text-[#143934] shadow-md ring-1 ring-black/10">
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          void handleTogglePlay(note);
-                        }}
-                        aria-label={isPlaying ? 'توقف پخش' : 'پخش صوت'}
-                        title={isPlaying ? 'توقف' : 'پخش'}
-                        className="inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-full bg-[#163d38] text-white"
-                      >
-                        {isPlaying ? (
-                          <Pause className="h-3 w-3" aria-hidden="true" />
-                        ) : (
-                          <Play className="h-3 w-3 fill-current" aria-hidden="true" />
-                        )}
-                      </button>
-
-                      {/* دکمه قفل کوچک برای باز/بستن امکان جابه‌جایی ترازبندی */}
-                      {showThreshold && (
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            onUpdateVoiceNote(note.id, {
-                              isLocked: !note.isLocked,
-                              hasThreshold: true,
-                            });
-                          }}
-                          aria-label={
-                            note.isLocked
-                              ? 'باز کردن قفل ترازبندی'
-                              : 'قفل کردن ترازبندی'
-                          }
-                          title={
-                            note.isLocked
-                              ? 'باز کردن قفل جابه‌جایی تراز'
-                              : 'قفل تراز'
-                          }
-                          className={`inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-full ${
-                            note.isLocked
-                              ? 'bg-[#eef3f2] text-[#35625b]'
-                              : 'bg-[#fef3c7] text-[#b45309]'
-                          }`}
-                        >
-                          {note.isLocked ? (
-                            <Lock className="h-3 w-3" aria-hidden="true" />
-                          ) : (
-                            <Unlock className="h-3 w-3" aria-hidden="true" />
-                          )}
-                        </button>
-                      )}
-
-                      {/* حذف فوری بدون نیاز به تایید */}
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          handleInstantDelete(note.id);
-                        }}
-                        aria-label="حذف صوت"
-                        title="حذف فوری"
-                        className="inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-full text-[#b91c1c] hover:bg-red-50"
-                      >
-                        <Trash2 className="h-3 w-3" aria-hidden="true" />
-                      </button>
-                    </div>
-                  )}
                 </div>
-              </div>
-            );
-          })}
+              );
+            })}
 
-          {/* متن خالص کتاب با عرض و فاصله پاراگراف دلخواه */}
-          <article
-            style={{
-              width: `${settings.lineWidthPercent}%`,
-              fontFamily: activeFontFamily,
-              fontSize: `${settings.fontSizePx}px`,
-            }}
-            className="mx-auto px-5 text-right leading-[1.95] sm:px-6"
-          >
+            {/* پاراگراف‌های کتاب */}
             {paragraphs.map((text, idx) => (
               <p
                 key={idx}
@@ -1053,7 +1365,7 @@ export function AslahReaderView({
         </div>
       </div>
 
-      {/* منوی تنظیمات اختصاصی اصلح (بازشو با دوبار زدن با دو انگشت روی صفحه) */}
+      {/* منوی تنظیمات اختصاصی اصلح (دوبار ضربه با دو انگشت روی صفحه) */}
       {showSettings && (
         <AslahSettingsModal
           settings={settings}

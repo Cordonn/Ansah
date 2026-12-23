@@ -4,6 +4,48 @@ const FONT_STORE = 'custom_fonts';
 const CUSTOM_FONT_RECORD_KEY = 'aslah_active_font';
 const ASLAH_CUSTOM_FAMILY = 'AslahReaderUserFont';
 
+export type MicPermissionState = 'granted' | 'denied' | 'prompt' | 'unsupported';
+
+export async function queryMicrophonePermission(): Promise<MicPermissionState> {
+  if (
+    typeof navigator === 'undefined' ||
+    !navigator.mediaDevices?.getUserMedia ||
+    typeof MediaRecorder === 'undefined'
+  ) {
+    return 'unsupported';
+  }
+  try {
+    if (navigator.permissions?.query) {
+      const status = await navigator.permissions.query({
+        name: 'microphone' as PermissionName,
+      });
+      if (status.state === 'granted') return 'granted';
+      if (status.state === 'denied') return 'denied';
+      return 'prompt';
+    }
+  } catch {
+    // Some WebViews do not support querying microphone via Permissions API
+  }
+  return 'prompt';
+}
+
+export async function requestMicrophonePermission(): Promise<MicPermissionState> {
+  if (
+    typeof navigator === 'undefined' ||
+    !navigator.mediaDevices?.getUserMedia ||
+    typeof MediaRecorder === 'undefined'
+  ) {
+    return 'unsupported';
+  }
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    stream.getTracks().forEach((tr) => tr.stop());
+    return 'granted';
+  } catch {
+    return 'denied';
+  }
+}
+
 let loadedAslahFontFace: FontFace | null = null;
 
 function openDb(): Promise<IDBDatabase> {

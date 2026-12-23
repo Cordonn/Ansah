@@ -45,7 +45,10 @@ import {
   fetchGitHubBookList,
   normalizeBooksGitHubConfig,
 } from './utils/githubBooks';
-import { deleteVoiceBlobsBulk } from './utils/aslahAudioDb';
+import {
+  deleteVoiceBlobsBulk,
+  requestMicrophonePermission,
+} from './utils/aslahAudioDb';
 import {
   StudySettings,
   loadStudySettings,
@@ -643,6 +646,12 @@ export default function App() {
     setAslahVoiceNotes((prev) => prev.filter((n) => n.id !== noteId));
   }, []);
 
+  const handleSelectAslahBook = useCallback((book: AslahBookItem) => {
+    // درخواست مستقیم دسترسی میکروفون داخل رویداد کلیک کاربر تا مرورگر پنجره اجازه را نمایش دهد
+    void requestMicrophonePermission();
+    setActiveBook(book);
+  }, []);
+
   const isViewportLandscape = viewport.width > viewport.height;
   const shouldRotateLandscape = orientation === 'landscape' && !isViewportLandscape;
   const shouldFramePortrait = orientation === 'portrait' && isViewportLandscape;
@@ -762,7 +771,7 @@ export default function App() {
                 onUpdateGitHubConfig={setAslahGithubConfig}
                 onAddBook={handleAddAslahBook}
                 onDeleteBook={handleDeleteAslahBook}
-                onSelectBook={setActiveBook}
+                onSelectBook={handleSelectAslahBook}
               />
             }
           />

@@ -24,6 +24,9 @@ export interface AslahDwellPosition {
   paragraphIndex: number;
   offsetInParagraph: number;
   ratio: number;
+  panX?: number;
+  panY?: number;
+  zoom?: number;
   updatedAt: number;
 }
 
