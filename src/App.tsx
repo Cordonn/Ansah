@@ -6,6 +6,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { StudyView } from './components/StudyView';
 import { TopicMenu } from './components/TopicMenu';
+import { HomePager, HomeSection } from './components/HomePager';
+import { AslahHomeView } from './components/AslahHomeView';
+import { AslahReaderView } from './components/AslahReaderView';
 import {
   BookmarkRef,
   GitHubConfig,
@@ -21,6 +24,28 @@ import {
   normalizeGitHubConfig,
   normalizeWordsFromSentence,
 } from './utils/githubTopics';
+import {
+  AslahBookItem,
+  AslahDwellPosition,
+  AslahSettings,
+  AslahVoiceNote,
+  GitHubBookFile,
+  loadAslahBooks,
+  loadAslahGitHubConfig,
+  loadAslahPositions,
+  loadAslahSettings,
+  loadAslahVoiceNotes,
+  saveAslahBooks,
+  saveAslahGitHubConfig,
+  saveAslahPositions,
+  saveAslahSettings,
+  saveAslahVoiceNotes,
+} from './types/aslah';
+import {
+  fetchGitHubBookList,
+  normalizeBooksGitHubConfig,
+} from './utils/githubBooks';
+import { deleteVoiceBlobsBulk } from './utils/aslahAudioDb';
 import {
   StudySettings,
   loadStudySettings,
@@ -258,6 +283,28 @@ export default function App() {
   );
   const [viewport, setViewport] = useState(() => getViewportSize());
 
+  // وضعیت مستقل بخش اصلح (کتابخانه و مطالعه آزاد/صوتی)
+  const [homeSection, setHomeSection] = useState<HomeSection>('ansah');
+  const [activeBook, setActiveBook] = useState<AslahBookItem | null>(null);
+  const [aslahBooks, setAslahBooks] = useState<AslahBookItem[]>(() => loadAslahBooks());
+  const [aslahPositions, setAslahPositions] = useState<Record<string, AslahDwellPosition>>(
+    () => loadAslahPositions()
+  );
+  const [aslahSettings, setAslahSettings] = useState<AslahSettings>(() =>
+    loadAslahSettings()
+  );
+  const [aslahVoiceNotes, setAslahVoiceNotes] = useState<AslahVoiceNote[]>(() =>
+    loadAslahVoiceNotes()
+  );
+  const [aslahGithubConfig, setAslahGithubConfig] = useState<GitHubConfig>(() =>
+    loadAslahGitHubConfig()
+  );
+  const [aslahGithubFiles, setAslahGithubFiles] = useState<GitHubBookFile[]>([]);
+  const [loadingAslahList, setLoadingAslahList] = useState(false);
+  const [aslahListError, setAslahListError] = useState('');
+  const aslahReqIdRef = useRef(0);
+  const aslahAutoFetchedRef = useRef(false);
+
   useEffect(() => {
     void restoreSavedCustomFont().then((name) => {
       if (name) setActiveFontName(name);
@@ -267,6 +314,26 @@ export default function App() {
   useEffect(() => {
     saveStudySettings(studySettings);
   }, [studySettings]);
+
+  useEffect(() => {
+    saveAslahBooks(aslahBooks);
+  }, [aslahBooks]);
+
+  useEffect(() => {
+    saveAslahPositions(aslahPositions);
+  }, [aslahPositions]);
+
+  useEffect(() => {
+    saveAslahSettings(aslahSettings);
+  }, [aslahSettings]);
+
+  useEffect(() => {
+    saveAslahVoiceNotes(aslahVoiceNotes);
+  }, [aslahVoiceNotes]);
+
+  useEffect(() => {
+    saveAslahGitHubConfig(aslahGithubConfig);
+  }, [aslahGithubConfig]);
 
   useEffect(() => {
     const updateViewport = () => {
@@ -486,6 +553,96 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: 'auto' });
   };
 
+  // دریافت فهرست فایل‌های TXT بخش اصلح از پوشه «کتب»
+  const refreshAslahBooks = useCallback(
+    async (overrideCfg?: GitHubConfig) => {
+      const requestId = ++aslahReqIdRef.current;
+      const cfg = normalizeBooksGitHubConfig(overrideCfg ?? aslahGithubConfig);
+      setAslahGithubConfig(cfg);
+      setLoadingAslahList(true);
+      setAslahListError('');
+      try {
+        const files = await fetchGitHubBookList(cfg);
+        if (requestId !== aslahReqIdRef.current) {
+          return { files, error: '' };
+        }
+        setAslahGithubFiles(files);
+        return { files, error: '' };
+      } catch (err) {
+        if (requestId !== aslahReqIdRef.current) {
+          return { files: [] as GitHubBookFile[], error: '' };
+        }
+        const message =
+          err instanceof Error
+            ? err.message
+            : 'دریافت فهرست کتب از GitHub ناموفق بود.';
+        setAslahGithubFiles([]);
+        setAslahListError(message);
+        return { files: [] as GitHubBookFile[], error: message };
+      } finally {
+        if (requestId === aslahReqIdRef.current) {
+          setLoadingAslahList(false);
+        }
+      }
+    },
+    [aslahGithubConfig]
+  );
+
+  // بارگذاری خودکار لیست کتب هنگام اولین ورود به بخش اصلح
+  useEffect(() => {
+    if (homeSection === 'aslah' && !aslahAutoFetchedRef.current) {
+      aslahAutoFetchedRef.current = true;
+      void refreshAslahBooks(aslahGithubConfig);
+    }
+  }, [homeSection, aslahGithubConfig, refreshAslahBooks]);
+
+  const handleAddAslahBook = useCallback((book: AslahBookItem) => {
+    setAslahBooks((prev) => {
+      const remaining = prev.filter(
+        (b) => b.id !== book.id && b.sourceFile !== book.sourceFile
+      );
+      return [book, ...remaining];
+    });
+  }, []);
+
+  const handleDeleteAslahBook = useCallback((bookId: string) => {
+    setAslahBooks((prev) => prev.filter((b) => b.id !== bookId));
+    setAslahPositions((prev) => {
+      const next = { ...prev };
+      delete next[bookId];
+      return next;
+    });
+    setAslahVoiceNotes((prev) => {
+      const toDelete = prev.filter((n) => n.bookId === bookId).map((n) => n.id);
+      void deleteVoiceBlobsBulk(toDelete);
+      return prev.filter((n) => n.bookId !== bookId);
+    });
+  }, []);
+
+  const handleAslahPositionSave = useCallback(
+    (bookId: string, pos: AslahDwellPosition) => {
+      setAslahPositions((prev) => ({ ...prev, [bookId]: pos }));
+    },
+    []
+  );
+
+  const handleAddAslahVoiceNote = useCallback((note: AslahVoiceNote) => {
+    setAslahVoiceNotes((prev) => [...prev, note]);
+  }, []);
+
+  const handleUpdateAslahVoiceNote = useCallback(
+    (noteId: string, patch: Partial<AslahVoiceNote>) => {
+      setAslahVoiceNotes((prev) =>
+        prev.map((n) => (n.id === noteId ? { ...n, ...patch } : n))
+      );
+    },
+    []
+  );
+
+  const handleDeleteAslahVoiceNote = useCallback((noteId: string) => {
+    setAslahVoiceNotes((prev) => prev.filter((n) => n.id !== noteId));
+  }, []);
+
   const isViewportLandscape = viewport.width > viewport.height;
   const shouldRotateLandscape = orientation === 'landscape' && !isViewportLandscape;
   const shouldFramePortrait = orientation === 'portrait' && isViewportLandscape;
@@ -547,28 +704,67 @@ export default function App() {
             onProgressChange={handleProgressChange}
             onBack={handleBack}
           />
-        ) : (
-          <TopicMenu
-            topics={topics}
-            bookmarks={bookmarks}
-            activeFontName={activeFontName}
-            onFontChange={setActiveFontName}
+        ) : activeBook ? (
+          <AslahReaderView
+            book={activeBook}
             orientation={orientation}
             isCssRotated={shouldRotateLandscape}
-            onOrientationChange={setOrientation}
-            studySettings={studySettings}
-            onStudySettingsChange={setStudySettings}
-            githubConfig={githubConfig}
-            githubFiles={githubFiles}
-            githubListSource={githubListSource}
-            loadingGithubList={loadingGithubList}
-            githubListError={githubListError}
-            onRefreshGitHubFiles={refreshGitHubFiles}
-            onUpdateGitHubConfig={setGithubConfig}
-            onAddTopics={handleAddTopics}
-            onDeleteTopic={handleDeleteTopic}
-            onSelectTopic={handleSelectTopic}
-            onRemoveBookmark={removeBookmark}
+            settings={aslahSettings}
+            savedPosition={aslahPositions[activeBook.id] ?? null}
+            voiceNotes={aslahVoiceNotes.filter((n) => n.bookId === activeBook.id)}
+            onSettingsChange={setAslahSettings}
+            onPositionSave={handleAslahPositionSave}
+            onAddVoiceNote={handleAddAslahVoiceNote}
+            onUpdateVoiceNote={handleUpdateAslahVoiceNote}
+            onDeleteVoiceNote={handleDeleteAslahVoiceNote}
+            onBack={() => setActiveBook(null)}
+          />
+        ) : (
+          <HomePager
+            activeSection={homeSection}
+            onSectionChange={setHomeSection}
+            isCssRotated={shouldRotateLandscape}
+            ansahPanel={
+              <TopicMenu
+                topics={topics}
+                bookmarks={bookmarks}
+                activeFontName={activeFontName}
+                onFontChange={setActiveFontName}
+                orientation={orientation}
+                isCssRotated={shouldRotateLandscape}
+                onOrientationChange={setOrientation}
+                studySettings={studySettings}
+                onStudySettingsChange={setStudySettings}
+                githubConfig={githubConfig}
+                githubFiles={githubFiles}
+                githubListSource={githubListSource}
+                loadingGithubList={loadingGithubList}
+                githubListError={githubListError}
+                onRefreshGitHubFiles={refreshGitHubFiles}
+                onUpdateGitHubConfig={setGithubConfig}
+                onAddTopics={handleAddTopics}
+                onDeleteTopic={handleDeleteTopic}
+                onSelectTopic={handleSelectTopic}
+                onRemoveBookmark={removeBookmark}
+              />
+            }
+            aslahPanel={
+              <AslahHomeView
+                books={aslahBooks}
+                orientation={orientation}
+                isCssRotated={shouldRotateLandscape}
+                onOrientationChange={setOrientation}
+                githubConfig={aslahGithubConfig}
+                githubFiles={aslahGithubFiles}
+                loadingGithubList={loadingAslahList}
+                githubListError={aslahListError}
+                onRefreshGitHubBooks={refreshAslahBooks}
+                onUpdateGitHubConfig={setAslahGithubConfig}
+                onAddBook={handleAddAslahBook}
+                onDeleteBook={handleDeleteAslahBook}
+                onSelectBook={setActiveBook}
+              />
+            }
           />
         )}
       </div>

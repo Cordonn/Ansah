@@ -249,41 +249,31 @@ export function TopicMenu({
               <span>نشانک‌ها ({toPersianDigits(resolvedBookmarks.length)})</span>
             </button>
 
-            {/* تغییر جهت کل برنامه بین عمودی و افقی */}
-            <div
-              role="group"
-              aria-label="تنظیم جهت برنامه"
-              className="inline-flex h-8 shrink-0 items-center gap-0.5 rounded-lg border border-[#d8b44c]/40 bg-white/10 p-0.5"
+            {/* دکمه تکی تغییر جهت کل برنامه (عمودی ↔ افقی) */}
+            <button
+              type="button"
+              onClick={() =>
+                onOrientationChange(orientation === 'portrait' ? 'landscape' : 'portrait')
+              }
+              aria-label={
+                orientation === 'portrait'
+                  ? 'تغییر جهت به افقی'
+                  : 'تغییر جهت به عمودی'
+              }
+              title={
+                orientation === 'portrait'
+                  ? 'حالت عمودی (برای افقی بزنید)'
+                  : 'حالت افقی (برای عمودی بزنید)'
+              }
+              className="inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-[#d8b44c]/40 bg-white/10 text-[#f0d88b] transition-all duration-150 hover:border-[#d8b44c]/75 hover:bg-white/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#f5e3a4]"
             >
-              <button
-                type="button"
-                onClick={() => onOrientationChange('portrait')}
-                aria-pressed={orientation === 'portrait'}
-                aria-label="حالت عمودی"
-                title="حالت عمودی"
-                className={`inline-flex h-full w-7 cursor-pointer items-center justify-center rounded-md transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#f5e3a4] ${
-                  orientation === 'portrait'
-                    ? 'bg-[#d8b44c] text-[#10245c] shadow-xs'
-                    : 'text-white/75 hover:bg-white/15 hover:text-white'
+              <Smartphone
+                className={`h-4 w-4 transition-transform duration-200 ${
+                  orientation === 'landscape' ? 'rotate-90' : ''
                 }`}
-              >
-                <Smartphone className="h-3.5 w-3.5" aria-hidden="true" />
-              </button>
-              <button
-                type="button"
-                onClick={() => onOrientationChange('landscape')}
-                aria-pressed={orientation === 'landscape'}
-                aria-label="حالت افقی"
-                title="حالت افقی"
-                className={`inline-flex h-full w-7 cursor-pointer items-center justify-center rounded-md transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#f5e3a4] ${
-                  orientation === 'landscape'
-                    ? 'bg-[#d8b44c] text-[#10245c] shadow-xs'
-                    : 'text-white/75 hover:bg-white/15 hover:text-white'
-                }`}
-              >
-                <Smartphone className="h-3.5 w-3.5 rotate-90" aria-hidden="true" />
-              </button>
-            </div>
+                aria-hidden="true"
+              />
+            </button>
 
             <div className="flex shrink-0 items-center gap-1.5">
               <FontSettingsControl
@@ -338,7 +328,7 @@ export function TopicMenu({
         ref={mainScrollRef}
         aria-label="فهرست موضوعات"
         className={`relative z-10 mx-auto w-full max-w-6xl flex-1 min-h-0 overflow-y-auto overscroll-contain px-4 sm:px-6 ${scrollTouchClass} ${
-          isLandscape ? 'py-2 pb-5' : 'py-3'
+          isLandscape ? 'py-2 pb-12' : 'py-3 pb-10'
         }`}
       >
         <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
