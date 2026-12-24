@@ -338,6 +338,50 @@ export function loadAslahGitHubConfig(): GitHubConfig {
   }
 }
 
+export interface AslahPreset {
+  id: string;
+  name: string;
+  settings: AslahSettings;
+  createdAt: number;
+}
+
+export const ASLAH_PRESETS_KEY = 'aslah_saved_presets_v1';
+export const MAX_ASLAH_PRESETS = 5;
+
+export function loadAslahPresets(): AslahPreset[] {
+  try {
+    const raw = window.localStorage.getItem(ASLAH_PRESETS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter(
+        (p): p is AslahPreset =>
+          Boolean(p) &&
+          typeof p === 'object' &&
+          typeof p.id === 'string' &&
+          typeof p.name === 'string' &&
+          p.name.trim().length > 0 &&
+          Boolean(p.settings) &&
+          typeof p.settings === 'object'
+      )
+      .slice(0, MAX_ASLAH_PRESETS);
+  } catch {
+    return [];
+  }
+}
+
+export function saveAslahPresets(presets: AslahPreset[]): void {
+  try {
+    window.localStorage.setItem(
+      ASLAH_PRESETS_KEY,
+      JSON.stringify(presets.slice(0, MAX_ASLAH_PRESETS))
+    );
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
 export function saveAslahGitHubConfig(cfg: GitHubConfig): void {
   try {
     window.localStorage.setItem(ASLAH_GITHUB_CFG_KEY, JSON.stringify(cfg));

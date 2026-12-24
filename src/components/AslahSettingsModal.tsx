@@ -1,17 +1,28 @@
 import { useEffect, useRef, useState } from 'react';
 import {
+  Bookmark,
+  Check,
   Mic,
   Palette,
+  Plus,
   RotateCcw,
   SlidersHorizontal,
   Smartphone,
+  Trash2,
   Type,
   Upload,
   Volume2,
   X,
 } from 'lucide-react';
 import { toPersianDigits } from '../data/topics';
-import { AslahSettings, DEFAULT_ASLAH_SETTINGS } from '../types/aslah';
+import {
+  AslahPreset,
+  AslahSettings,
+  DEFAULT_ASLAH_SETTINGS,
+  MAX_ASLAH_PRESETS,
+  loadAslahPresets,
+  saveAslahPresets,
+} from '../types/aslah';
 import {
   PRESET_ARABIC_FONTS,
   ensurePresetFontLink,
@@ -187,6 +198,10 @@ export function AslahSettingsModal({
   const [fontError, setFontError] = useState('');
   const [busyFont, setBusyFont] = useState(false);
   const [busyMic, setBusyMic] = useState(false);
+  const [presets, setPresets] = useState<AslahPreset[]>(() => loadAslahPresets());
+  const [isNamingPreset, setIsNamingPreset] = useState(false);
+  const [presetNameDraft, setPresetNameDraft] = useState('');
+  const [activePresetId, setActivePresetId] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
 
@@ -195,11 +210,47 @@ export function AslahSettingsModal({
   useEffect(() => {
     preloadAllPresetFontLinks();
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') {
+        if (isNamingPreset) {
+          setIsNamingPreset(false);
+          setPresetNameDraft('');
+        } else {
+          onClose();
+        }
+      }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [onClose]);
+  }, [isNamingPreset, onClose]);
+
+  const handleConfirmSavePreset = () => {
+    const cleanName = presetNameDraft.trim();
+    if (!cleanName || presets.length >= MAX_ASLAH_PRESETS) return;
+    const nextPreset: AslahPreset = {
+      id: `ap_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      name: cleanName,
+      settings: { ...settings },
+      createdAt: Date.now(),
+    };
+    const nextList = [...presets, nextPreset].slice(0, MAX_ASLAH_PRESETS);
+    setPresets(nextList);
+    saveAslahPresets(nextList);
+    setActivePresetId(nextPreset.id);
+    setPresetNameDraft('');
+    setIsNamingPreset(false);
+  };
+
+  const handleApplyPreset = (preset: AslahPreset) => {
+    onChange({ ...DEFAULT_ASLAH_SETTINGS, ...preset.settings });
+    setActivePresetId(preset.id);
+  };
+
+  const handleDeletePreset = (presetId: string) => {
+    const nextList = presets.filter((p) => p.id !== presetId);
+    setPresets(nextList);
+    saveAslahPresets(nextList);
+    if (activePresetId === presetId) setActivePresetId(null);
+  };
 
   const update = (patch: Partial<AslahSettings>) =>
     onChange({ ...settings, ...patch });
@@ -299,8 +350,100 @@ export function AslahSettingsModal({
                 : 'space-y-3.5'
             }
           >
-            {/* ستون اول: جهت صفحه، متن و رنگ‌ها */}
+            {/* ستون اول: حالت‌های ذخیره‌شده، جهت صفحه، متن و رنگ‌ها */}
             <div className="space-y-3.5">
+              {/* ذخیره تا ۵ حالت مطالعه دلخواه */}
+              <SectionCard
+                icon={<Bookmark className="h-3.5 w-3.5" aria-hidden="true" />}
+                title={`حالت‌های ذخیره‌شده (${toPersianDigits(presets.length)} / ${toPersianDigits(MAX_ASLAH_PRESETS)})`}
+              >
+                {presets.length > 0 && (
+                  <div className="space-y-1.5">
+                    {presets.map((preset) => {
+                      const isSelected = activePresetId === preset.id;
+                      return (
+                        <div
+                          key={preset.id}
+                          className={`flex items-center gap-1.5 rounded-xl border px-2 py-1.5 transition-colors ${
+                            isSelected
+                              ? 'border-[#163d38] bg-[#eaf3f0]'
+                              : 'border-[#d5e4e0] bg-[#f7faf9] hover:border-[#9ebcb4]'
+                          }`}
+                        >
+                          <button
+                            type="button"
+                            onClick={() => handleApplyPreset(preset)}
+                            className="flex-1 min-w-0 cursor-pointer truncate text-right text-xs font-semibold text-[#143934]"
+                          >
+                            {preset.name}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDeletePreset(preset.id)}
+                            aria-label={`حذف حالت ${preset.name}`}
+                            title="حذف حالت"
+                            className="inline-flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-lg text-[#b91c1c]/80 hover:bg-red-50 hover:text-[#b91c1c]"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {isNamingPreset ? (
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      handleConfirmSavePreset();
+                    }}
+                    className="flex items-center gap-1.5"
+                  >
+                    <input
+                      type="text"
+                      autoFocus
+                      maxLength={32}
+                      value={presetNameDraft}
+                      onChange={(e) => setPresetNameDraft(e.target.value)}
+                      placeholder="نام حالت را بنویسید..."
+                      className="h-8 flex-1 min-w-0 rounded-lg border border-[#163d38]/50 bg-white px-2.5 text-xs text-[#143934] placeholder:text-[#7c9c96] focus:border-[#163d38] focus:outline-none"
+                    />
+                    <button
+                      type="submit"
+                      disabled={!presetNameDraft.trim()}
+                      aria-label="ثبت نام حالت"
+                      className="inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg bg-[#163d38] text-white disabled:opacity-40"
+                    >
+                      <Check className="h-4 w-4" aria-hidden="true" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsNamingPreset(false);
+                        setPresetNameDraft('');
+                      }}
+                      aria-label="انصراف"
+                      className="inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-[#c3d9d3] text-[#35625b] hover:bg-[#edf4f2]"
+                    >
+                      <X className="h-4 w-4" aria-hidden="true" />
+                    </button>
+                  </form>
+                ) : presets.length < MAX_ASLAH_PRESETS ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPresetNameDraft('');
+                      setIsNamingPreset(true);
+                    }}
+                    className="inline-flex h-8 w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-dashed border-[#8db0a7] bg-[#f4f9f7] px-3 text-[11.5px] font-semibold text-[#143934] transition-colors hover:border-[#163d38] hover:bg-[#e8f2ef]"
+                  >
+                    <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>ذخیره تنظیمات فعلی</span>
+                  </button>
+                ) : null}
+              </SectionCard>
+
               {/* جهت نمایش صفحه (عمودی / افقی) */}
               <div className="flex items-center justify-between gap-2 rounded-2xl border border-[#b9cec8] bg-white px-3.5 py-2.5 shadow-sm">
                 <div className="flex items-center gap-2 text-xs font-bold text-[#143934]">
