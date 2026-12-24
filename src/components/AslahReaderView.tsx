@@ -1403,29 +1403,190 @@ export function AslahReaderView({
                     </div>
                   )}
 
-                  {/* آیکون صوت پررنگ + کنترل‌های بزرگتر در فضای خالی بیرون متن */}
+                  {/* آیکون صوت پررنگ + کنترل‌ها با قابلیت تغییر اندازه (منوی شاخه‌ای سه‌تایی در حالت دوبار کلیک) */}
                   <div
                     data-aslah-control="true"
                     dir="ltr"
-                    style={{ top: centerY, left: '100%', marginLeft: '14px' }}
-                    className="absolute z-20 flex -translate-y-1/2 items-center gap-2 whitespace-nowrap"
+                    style={{
+                      top: centerY,
+                      left: '100%',
+                      marginLeft: '14px',
+                      transform: `translateY(-50%) scale(${settings.audioControlsScale})`,
+                      transformOrigin: 'left center',
+                    }}
+                    className={`absolute flex items-center gap-2 whitespace-nowrap ${
+                      expandedNoteId === note.id ? 'z-30' : 'z-20'
+                    }`}
                   >
-                    <button
-                      type="button"
-                      onClick={(e) => handleAudioIconTap(note, e)}
-                      aria-label="یادداشت صوتی"
-                      title={
-                        settings.playbackVisibility === 'hidden'
-                          ? 'دوبار ضربه برای پخش و حذف'
-                          : 'یادداشت صوتی'
-                      }
-                      style={{ backgroundColor: note.color }}
-                      className="inline-flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-full text-white shadow-md ring-2 ring-white/90 transition-transform active:scale-95"
-                    >
-                      <Volume2 className="h-4.5 w-4.5" aria-hidden="true" />
-                    </button>
+                    <div className="relative h-9 w-9 shrink-0">
+                      {/* منوی شاخه‌ای بالای آیکون صوت در حالت پنهان (دوبار کلیک) */}
+                      {settings.playbackVisibility === 'hidden' && (() => {
+                        const isOpen = expandedNoteId === note.id;
+                        const playPos = showThreshold
+                          ? { x: 44, y: -38 }
+                          : { x: 30, y: -46 };
+                        const lockPos = { x: 0, y: -56 };
+                        const trashPos = showThreshold
+                          ? { x: -44, y: -38 }
+                          : { x: -30, y: -46 };
 
-                    {controlsVisible && (
+                        return (
+                          <div
+                            aria-hidden={!isOpen}
+                            className={`absolute top-1/2 left-1/2 h-0 w-0 ${
+                              isOpen ? 'pointer-events-auto' : 'pointer-events-none'
+                            }`}
+                          >
+                            {/* خطوط شاخه‌ای ظریف بین آیکون اصلی و ۳ دکمه بالا */}
+                            <svg
+                              width="120"
+                              height="80"
+                              viewBox="-60 -72 120 80"
+                              className={`pointer-events-none absolute -top-[72px] -left-[60px] overflow-visible transition-opacity duration-200 ${
+                                isOpen ? 'opacity-55' : 'opacity-0'
+                              }`}
+                            >
+                              <line
+                                x1="0"
+                                y1="0"
+                                x2={playPos.x}
+                                y2={playPos.y}
+                                stroke={note.color}
+                                strokeWidth="1.6"
+                                strokeLinecap="round"
+                              />
+                              {showThreshold && (
+                                <line
+                                  x1="0"
+                                  y1="0"
+                                  x2={lockPos.x}
+                                  y2={lockPos.y}
+                                  stroke={note.color}
+                                  strokeWidth="1.6"
+                                  strokeLinecap="round"
+                                />
+                              )}
+                              <line
+                                x1="0"
+                                y1="0"
+                                x2={trashPos.x}
+                                y2={trashPos.y}
+                                stroke={note.color}
+                                strokeWidth="1.6"
+                                strokeLinecap="round"
+                              />
+                            </svg>
+
+                            {/* بالا راست: پخش / توقف */}
+                            <button
+                              type="button"
+                              tabIndex={isOpen ? 0 : -1}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                void handleTogglePlay(note);
+                              }}
+                              aria-label={isPlaying ? 'توقف پخش' : 'پخش صوت'}
+                              title={isPlaying ? 'توقف' : 'پخش'}
+                              style={{
+                                transform: isOpen
+                                  ? `translate(calc(-50% + ${playPos.x}px), calc(-50% + ${playPos.y}px)) scale(1)`
+                                  : 'translate(-50%, -50%) scale(0.4)',
+                              }}
+                              className={`absolute top-0 left-0 inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-full bg-[#163d38] text-white shadow-lg ring-2 ring-white transition-all duration-200 ${
+                                isOpen ? 'opacity-100' : 'opacity-0'
+                              }`}
+                            >
+                              {isPlaying ? (
+                                <Pause className="h-4 w-4" aria-hidden="true" />
+                              ) : (
+                                <Play className="h-4 w-4 fill-current" aria-hidden="true" />
+                              )}
+                            </button>
+
+                            {/* بالا وسط: قفل / باز کردن قفل تراز */}
+                            {showThreshold && (
+                              <button
+                                type="button"
+                                tabIndex={isOpen ? 0 : -1}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  onUpdateVoiceNote(note.id, {
+                                    isLocked: !note.isLocked,
+                                    hasThreshold: true,
+                                  });
+                                }}
+                                aria-label={
+                                  note.isLocked
+                                    ? 'باز کردن قفل ترازبندی'
+                                    : 'قفل کردن ترازبندی'
+                                }
+                                title={
+                                  note.isLocked
+                                    ? 'باز کردن قفل جابه‌جایی تراز'
+                                    : 'قفل تراز'
+                                }
+                                style={{
+                                  transform: isOpen
+                                    ? `translate(calc(-50% + ${lockPos.x}px), calc(-50% + ${lockPos.y}px)) scale(1)`
+                                    : 'translate(-50%, -50%) scale(0.4)',
+                                }}
+                                className={`absolute top-0 left-0 inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-full shadow-lg ring-2 ring-white transition-all duration-200 ${
+                                  note.isLocked
+                                    ? 'bg-[#eef3f2] text-[#35625b]'
+                                    : 'bg-[#fef3c7] text-[#b45309]'
+                                } ${isOpen ? 'opacity-100' : 'opacity-0'}`}
+                              >
+                                {note.isLocked ? (
+                                  <Lock className="h-4 w-4" aria-hidden="true" />
+                                ) : (
+                                  <Unlock className="h-4 w-4" aria-hidden="true" />
+                                )}
+                              </button>
+                            )}
+
+                            {/* بالا چپ: حذف فوری */}
+                            <button
+                              type="button"
+                              tabIndex={isOpen ? 0 : -1}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleInstantDelete(note.id);
+                              }}
+                              aria-label="حذف صوت"
+                              title="حذف فوری"
+                              style={{
+                                transform: isOpen
+                                  ? `translate(calc(-50% + ${trashPos.x}px), calc(-50% + ${trashPos.y}px)) scale(1)`
+                                  : 'translate(-50%, -50%) scale(0.4)',
+                              }}
+                              className={`absolute top-0 left-0 inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-full bg-white text-[#b91c1c] shadow-lg ring-2 ring-white hover:bg-red-50 transition-all duration-200 ${
+                                isOpen ? 'opacity-100' : 'opacity-0'
+                              }`}
+                            >
+                              <Trash2 className="h-4 w-4" aria-hidden="true" />
+                            </button>
+                          </div>
+                        );
+                      })()}
+
+                      <button
+                        type="button"
+                        onClick={(e) => handleAudioIconTap(note, e)}
+                        aria-label="یادداشت صوتی"
+                        title={
+                          settings.playbackVisibility === 'hidden'
+                            ? 'دوبار ضربه برای پخش و حذف'
+                            : 'یادداشت صوتی'
+                        }
+                        style={{ backgroundColor: note.color }}
+                        className="relative z-10 inline-flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-full text-white shadow-md ring-2 ring-white/90 transition-transform active:scale-95"
+                      >
+                        <Volume2 className="h-4.5 w-4.5" aria-hidden="true" />
+                      </button>
+                    </div>
+
+                    {/* حالت همیشگی (روی آیکون صوت): کنترل‌ها در کنار آیکون در فضای خالی بیرون متن */}
+                    {settings.playbackVisibility === 'visible' && controlsVisible && (
                       <div className="flex items-center gap-1.5 rounded-full bg-white/95 px-2 py-1 text-[#143934] shadow-lg ring-1 ring-black/15">
                         <button
                           type="button"

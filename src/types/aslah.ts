@@ -71,6 +71,8 @@ export interface AslahSettings {
   lineWidthPercent: number;
   /** نمایش کنترل‌های پخش روی آیکون صوت یا پنهان (دوبار کلیک) */
   playbackVisibility: AslahPlaybackVisibility;
+  /** اندازه آیکون و کنترل‌های صوت (0.6 تا 2.2) */
+  audioControlsScale: number;
   /** تعیین آستانه دوخطی هنگام ضبط و روی صوت */
   thresholdEnabled: boolean;
   /** طول خط تراز: هم‌اندازه عرض متن یا دستی از وسط */
@@ -124,6 +126,7 @@ export const DEFAULT_ASLAH_SETTINGS: AslahSettings = {
   lineHeight: 1.95,
   lineWidthPercent: 86,
   playbackVisibility: 'hidden',
+  audioControlsScale: 1,
   thresholdEnabled: false,
   thresholdLengthMode: 'text-width',
   thresholdManualWidthPercent: 75,
@@ -243,6 +246,10 @@ export function loadAslahSettings(): AslahSettings {
           ? Math.min(300, Math.max(38, Math.round(p.lineWidthPercent)))
           : DEFAULT_ASLAH_SETTINGS.lineWidthPercent,
       playbackVisibility: p.playbackVisibility === 'visible' ? 'visible' : 'hidden',
+      audioControlsScale:
+        typeof p.audioControlsScale === 'number' && Number.isFinite(p.audioControlsScale)
+          ? Math.min(2.2, Math.max(0.6, Number(p.audioControlsScale.toFixed(2))))
+          : DEFAULT_ASLAH_SETTINGS.audioControlsScale,
       thresholdEnabled: Boolean(p.thresholdEnabled),
       thresholdLengthMode: p.thresholdLengthMode === 'manual' ? 'manual' : 'text-width',
       thresholdManualWidthPercent:

@@ -555,6 +555,18 @@ export function AslahSettingsModal({
                     </button>
                   </div>
                 </div>
+
+                <div className="border-t border-[#e3eeeb] pt-2">
+                  <SliderRow
+                    label="اندازه آیکون و کنترل‌های صوت"
+                    valueLabel={`${toPersianDigits(Math.round(settings.audioControlsScale * 100))}٪`}
+                    min={0.6}
+                    max={2.2}
+                    step={0.05}
+                    value={settings.audioControlsScale}
+                    onChange={(v) => update({ audioControlsScale: v })}
+                  />
+                </div>
               </SectionCard>
 
               {/* ترازبندی و هاله */}
