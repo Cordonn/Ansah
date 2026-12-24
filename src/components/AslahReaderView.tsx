@@ -41,6 +41,7 @@ interface AslahReaderViewProps {
   book: AslahBookItem;
   orientation: 'portrait' | 'landscape';
   isCssRotated: boolean;
+  onOrientationChange: (next: 'portrait' | 'landscape') => void;
   settings: AslahSettings;
   savedPosition: AslahDwellPosition | null;
   voiceNotes: AslahVoiceNote[];
@@ -76,6 +77,7 @@ export function AslahReaderView({
   book,
   orientation,
   isCssRotated,
+  onOrientationChange,
   settings,
   savedPosition,
   voiceNotes,
@@ -112,7 +114,7 @@ export function AslahReaderView({
   savedPositionRef.current = savedPosition;
   const userInteractedRef = useRef(false);
   const glideAnimRef = useRef<number | null>(null);
-  const dragAutoPanRafRef = useRef<number | null>(null);
+  const lastThresholdColorRef = useRef<string | null>(null);
 
   // Audio playback
   const audioElRef = useRef<HTMLAudioElement | null>(null);
@@ -405,29 +407,13 @@ export function AslahReaderView({
   const requestAndSyncMic = useCallback(async (): Promise<MicPermissionState> => {
     const result = await requestMicrophonePermission();
     setMicPerm(result);
-    if (result === 'granted') {
-      showTempNotice('دسترسی میکروفون فعال شد.');
-    } else if (result === 'denied') {
-      showTempNotice('لطفاً از تنظیمات گوشی اجازه میکروفون را فعال کنید.');
-    } else {
-      showTempNotice('این مرورگر از ضبط صوت پشتیبانی نمی‌کند.');
-    }
     return result;
-  }, [showTempNotice]);
-
-  const handleRequestMicClick = async (e: React.MouseEvent) => {
-    e.stopPropagation();
-    await requestAndSyncMic();
-  };
+  }, []);
 
   // پاکسازی منابع هنگام خروج
   useEffect(() => {
     return () => {
       cancelGlide();
-      if (dragAutoPanRafRef.current !== null) {
-        window.cancelAnimationFrame(dragAutoPanRafRef.current);
-        dragAutoPanRafRef.current = null;
-      }
       if (dwellTimerRef.current !== null) window.clearTimeout(dwellTimerRef.current);
       if (holdTimerRef.current !== null) window.clearTimeout(holdTimerRef.current);
       if (micNoticeTimerRef.current !== null) window.clearTimeout(micNoticeTimerRef.current);
@@ -627,10 +613,14 @@ export function AslahReaderView({
         return;
       }
 
+      const previousColor =
+        lastThresholdColorRef.current ??
+        (voiceNotes.length > 0 ? voiceNotes[voiceNotes.length - 1].color : null);
       const color =
         settings.thresholdColorMode === 'manual'
           ? settings.thresholdManualColor
-          : pickRandomThresholdColor();
+          : pickRandomThresholdColor(previousColor);
+      lastThresholdColorRef.current = color;
 
       const newNote: AslahVoiceNote = {
         id,
@@ -666,6 +656,7 @@ export function AslahReaderView({
     settings.thresholdEnabled,
     settings.thresholdManualColor,
     showTempNotice,
+    voiceNotes,
   ]);
 
   const startRecordingAt = useCallback(
@@ -686,7 +677,6 @@ export function AslahReaderView({
         // اگر کاربر در حین نمایش پنجره اجازه دستش را برداشته، ضبط متوقف می‌شود اما اجازه گرفته‌شده باقی می‌ماند
         if (!holdActiveRef.current) {
           stream.getTracks().forEach((tr) => tr.stop());
-          showTempNotice('میکروفون آماده است؛ دوباره نگه دارید تا ضبط شود.');
           return;
         }
         mediaStreamRef.current = stream;
@@ -702,7 +692,6 @@ export function AslahReaderView({
         setRecordingOverlay(overlay);
       } catch {
         setMicPerm('denied');
-        showTempNotice('اجازه میکروفون داده نشد. روی آیکون میکروفون بالای صفحه بزنید.');
       }
     },
     [showTempNotice]
@@ -1031,7 +1020,7 @@ export function AslahReaderView({
     onDeleteVoiceNote(noteId);
   };
 
-  // کشیدن خط بالا، پایین یا کل نوار آستانه بدون هیچ محدودیتی + اسکرول خودکار هنگام نزدیک شدن به لبه پایین/بالای صفحه
+  // کشیدن خط بالا، پایین یا کل نوار آستانه بدون هیچ محدودیتی (بدون حرکت خودکار در لبه‌ها)
   const startThresholdDrag = (
     e: React.PointerEvent<HTMLElement>,
     note: AslahVoiceNote,
@@ -1046,11 +1035,6 @@ export function AslahReaderView({
     panDragRef.current = null;
     mouseDownRef.current = null;
 
-    if (dragAutoPanRafRef.current !== null) {
-      window.cancelAnimationFrame(dragAutoPanRafRef.current);
-      dragAutoPanRafRef.current = null;
-    }
-
     const captureTarget = e.currentTarget;
     const pointerId = e.pointerId;
     try {
@@ -1061,13 +1045,17 @@ export function AslahReaderView({
 
     let lastX = e.clientX;
     let lastY = e.clientY;
-    let latestLocalY = clientToLocal(e.clientX, e.clientY).ly;
     let curTop = note.topOffsetPx;
     let curBottom = note.bottomOffsetPx;
     let curShift = note.bandShiftPx;
 
-    const applyWorldDelta = (worldDy: number) => {
+    const onMove = (ev: PointerEvent) => {
+      const screenDy = isCssRotated ? -(ev.clientX - lastX) : ev.clientY - lastY;
+      lastX = ev.clientX;
+      lastY = ev.clientY;
+      const worldDy = screenDy / Math.max(0.05, cameraRef.current.zoom);
       if (Math.abs(worldDy) < 0.01) return;
+
       if (part === 'top') {
         curTop = Math.min(curBottom - 16, curTop + worldDy);
         onUpdateVoiceNote(note.id, { topOffsetPx: Math.round(curTop) });
@@ -1080,52 +1068,7 @@ export function AslahReaderView({
       }
     };
 
-    const runAutoPan = () => {
-      const vp = viewportRef.current;
-      if (vp) {
-        const vpH = vp.clientHeight || 600;
-        const edgeZone = 82;
-        let panStep = 0;
-
-        if (latestLocalY > vpH - edgeZone) {
-          const intensity = Math.min(1, (latestLocalY - (vpH - edgeZone)) / edgeZone);
-          panStep = -(3.5 + intensity * 16);
-        } else if (latestLocalY < edgeZone) {
-          const intensity = Math.min(1, (edgeZone - latestLocalY) / edgeZone);
-          panStep = 3.5 + intensity * 16;
-        }
-
-        if (panStep !== 0) {
-          const cam = cameraRef.current;
-          applyCameraImmediate({
-            zoom: cam.zoom,
-            panX: cam.panX,
-            panY: cam.panY + panStep,
-          });
-          // وقتی صفحه خودش پایین می‌رود، خط تراز دقیقاً زیر انگشت بیشتر باز یا جابه‌جا می‌شود
-          const worldDy = -panStep / Math.max(0.05, cam.zoom);
-          applyWorldDelta(worldDy);
-        }
-      }
-      dragAutoPanRafRef.current = window.requestAnimationFrame(runAutoPan);
-    };
-
-    dragAutoPanRafRef.current = window.requestAnimationFrame(runAutoPan);
-
-    const onMove = (ev: PointerEvent) => {
-      const screenDy = isCssRotated ? -(ev.clientX - lastX) : ev.clientY - lastY;
-      lastX = ev.clientX;
-      lastY = ev.clientY;
-      latestLocalY = clientToLocal(ev.clientX, ev.clientY).ly;
-      const worldDy = screenDy / Math.max(0.05, cameraRef.current.zoom);
-      applyWorldDelta(worldDy);
-    };
-
     const onUp = () => {
-      if (dragAutoPanRafRef.current !== null) {
-        window.cancelAnimationFrame(dragAutoPanRafRef.current);
-        dragAutoPanRafRef.current = null;
-      }
       try {
         captureTarget.releasePointerCapture?.(pointerId);
       } catch {
@@ -1134,8 +1077,6 @@ export function AslahReaderView({
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
       window.removeEventListener('pointercancel', onUp);
-      setCamera({ ...cameraRef.current });
-      scheduleDwellCheck();
     };
 
     window.addEventListener('pointermove', onMove);
@@ -1178,7 +1119,7 @@ export function AslahReaderView({
       style={{ backgroundColor: settings.bgColor, color: settings.textColor }}
       className="relative h-full w-full overflow-hidden select-none"
     >
-      {/* آیکون‌های ظریف شناور: بازگشت (راست)، میکروفون در صورت نبود مجوز و پرش به آخرین نقطه (چپ) */}
+      {/* آیکون‌های ظریف شناور: بازگشت (راست) و پرش به آخرین نقطه (چپ) */}
       <button
         type="button"
         data-aslah-control="true"
@@ -1191,19 +1132,6 @@ export function AslahReaderView({
       </button>
 
       <div className="absolute top-2.5 left-2.5 z-30 flex items-center gap-1.5">
-        {micPerm !== 'granted' && micPerm !== 'unsupported' && (
-          <button
-            type="button"
-            data-aslah-control="true"
-            onClick={(e) => void handleRequestMicClick(e)}
-            aria-label="فعال‌سازی دسترسی میکروفون"
-            title="فعال‌سازی دسترسی میکروفون"
-            className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full bg-[#b91c1c]/85 text-white shadow-sm backdrop-blur-[2px] transition-colors hover:bg-[#991b1b]"
-          >
-            <Mic className="h-4 w-4" aria-hidden="true" />
-          </button>
-        )}
-
         <button
           type="button"
           data-aslah-control="true"
@@ -1536,9 +1464,11 @@ export function AslahReaderView({
       {showSettings && (
         <AslahSettingsModal
           settings={settings}
+          orientation={orientation}
           isLandscape={isLandscape}
           isCssRotated={isCssRotated}
           micPerm={micPerm}
+          onOrientationChange={onOrientationChange}
           onRequestMicPermission={requestAndSyncMic}
           onChange={onSettingsChange}
           onClose={() => setShowSettings(false)}

@@ -718,6 +718,7 @@ export default function App() {
             book={activeBook}
             orientation={orientation}
             isCssRotated={shouldRotateLandscape}
+            onOrientationChange={setOrientation}
             settings={aslahSettings}
             savedPosition={aslahPositions[activeBook.id] ?? null}
             voiceNotes={aslahVoiceNotes.filter((n) => n.bookId === activeBook.id)}

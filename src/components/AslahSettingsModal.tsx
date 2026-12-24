@@ -1,10 +1,17 @@
 import { useEffect, useRef, useState } from 'react';
-import { Mic, RotateCcw, Upload, X } from 'lucide-react';
-import { toPersianDigits } from '../data/topics';
 import {
-  AslahSettings,
-  DEFAULT_ASLAH_SETTINGS,
-} from '../types/aslah';
+  Mic,
+  Palette,
+  RotateCcw,
+  SlidersHorizontal,
+  Smartphone,
+  Type,
+  Upload,
+  Volume2,
+  X,
+} from 'lucide-react';
+import { toPersianDigits } from '../data/topics';
+import { AslahSettings, DEFAULT_ASLAH_SETTINGS } from '../types/aslah';
 import {
   PRESET_ARABIC_FONTS,
   ensurePresetFontLink,
@@ -53,11 +60,11 @@ interface ToggleProps {
 
 function AslahToggle({ label, description, checked, onChange }: ToggleProps) {
   return (
-    <div className="flex items-start justify-between gap-3">
+    <div className="flex items-center justify-between gap-3">
       <div className="min-w-0 text-right">
         <span className="block text-xs font-bold text-[#143934]">{label}</span>
         {description && (
-          <span className="mt-0.5 block text-[11px] leading-snug text-[#426b64]">
+          <span className="mt-0.5 block text-[10.5px] leading-snug text-[#4d756e]">
             {description}
           </span>
         )}
@@ -68,7 +75,7 @@ function AslahToggle({ label, description, checked, onChange }: ToggleProps) {
         aria-checked={checked}
         aria-label={label}
         onClick={() => onChange(!checked)}
-        className={`relative mt-0.5 inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border transition-colors ${
+        className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border transition-colors ${
           checked
             ? 'border-[#163d38] bg-[#163d38]'
             : 'border-[#bdd3cd] bg-[#d9e7e3]'
@@ -85,11 +92,80 @@ function AslahToggle({ label, description, checked, onChange }: ToggleProps) {
   );
 }
 
+interface SliderRowProps {
+  label: string;
+  sublabel?: string;
+  valueLabel: string;
+  min: number;
+  max: number;
+  step: number;
+  value: number;
+  onChange: (value: number) => void;
+}
+
+function SliderRow({
+  label,
+  sublabel,
+  valueLabel,
+  min,
+  max,
+  step,
+  value,
+  onChange,
+}: SliderRowProps) {
+  return (
+    <div className="space-y-1">
+      <div className="flex items-center justify-between gap-2 text-xs">
+        <span className="flex items-center gap-1.5 font-semibold text-[#143934]">
+          <span>{label}</span>
+          {sublabel && (
+            <span className="text-[10px] font-medium text-[#527a73]">
+              ({sublabel})
+            </span>
+          )}
+        </span>
+        <span className="text-[11px] font-medium text-[#35625b] tabular-nums">
+          {valueLabel}
+        </span>
+      </div>
+      <input
+        type="range"
+        min={min}
+        max={max}
+        step={step}
+        value={value}
+        onChange={(e) => onChange(Number(e.target.value))}
+        className="w-full cursor-pointer accent-[#163d38]"
+      />
+    </div>
+  );
+}
+
+interface SectionCardProps {
+  icon: React.ReactNode;
+  title: string;
+  children: React.ReactNode;
+}
+
+function SectionCard({ icon, title, children }: SectionCardProps) {
+  return (
+    <section className="rounded-xl border border-[#dbe8e5] bg-[#f7faf9] p-3">
+      <h3 className="mb-2.5 flex items-center gap-1.5 border-b border-[#e3eeeb] pb-1.5 text-[11px] font-bold text-[#2b5851]">
+        {icon}
+        <span>{title}</span>
+      </h3>
+      <div className="space-y-2.5">{children}</div>
+    </section>
+  );
+}
+
 interface AslahSettingsModalProps {
   settings: AslahSettings;
+  orientation: 'portrait' | 'landscape';
   isLandscape: boolean;
   isCssRotated: boolean;
   micPerm: MicPermissionState;
+  onOrientationChange: (next: 'portrait' | 'landscape') => void;
   onRequestMicPermission: () => Promise<MicPermissionState>;
   onChange: (next: AslahSettings) => void;
   onClose: () => void;
@@ -97,9 +173,11 @@ interface AslahSettingsModalProps {
 
 export function AslahSettingsModal({
   settings,
+  orientation,
   isLandscape,
   isCssRotated,
   micPerm,
+  onOrientationChange,
   onRequestMicPermission,
   onChange,
   onClose,
@@ -176,9 +254,10 @@ export function AslahSettingsModal({
             : 'max-h-[88%] max-w-md rounded-2xl'
         }`}
       >
-        <div
-          className={`flex shrink-0 items-center justify-between gap-2 border-b border-[#d5e4e0] ${
-            isLandscape ? 'px-3 py-1.5' : 'px-4 py-3'
+        {/* سربرگ */}
+        <header
+          className={`flex shrink-0 items-center justify-between gap-2 border-b border-[#d5e4e0] bg-[#fcfefd] ${
+            isLandscape ? 'px-3 py-1.5' : 'px-4 py-2.5'
           }`}
         >
           <h2 className="text-sm font-bold text-[#143934] sm:text-base">
@@ -202,255 +281,231 @@ export function AslahSettingsModal({
               <X className="h-4 w-4" aria-hidden="true" />
             </button>
           </div>
-        </div>
+        </header>
 
+        {/* بدنه مرتب و دسته‌بندی‌شده */}
         <div
           ref={scrollRef}
           className={`flex-1 min-h-0 overflow-y-auto overscroll-contain ${scrollTouchClass} ${
-            isLandscape ? 'p-2.5 pb-8' : 'p-3.5 pb-8'
+            isLandscape ? 'p-2.5 pb-6' : 'p-3 pb-7'
           }`}
         >
           <div
             className={
               isLandscape
                 ? 'grid grid-cols-2 items-start gap-2.5'
-                : 'space-y-3.5'
+                : 'space-y-2.5'
             }
           >
-            {/* ستون / بخش ۱: متن و ظاهر صفحه */}
-            <section className="space-y-3 rounded-xl border border-[#dfebe8] bg-[#f6faf9] p-3">
-              <h3 className="text-[11px] font-bold text-[#35625b]">
-                ظاهر متن و صفحه
-              </h3>
-
-              {/* فونت */}
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-bold text-[#143934]">فونت</span>
+            {/* ستون اول: جهت صفحه، متن و رنگ‌ها */}
+            <div className="space-y-2.5">
+              {/* جهت نمایش صفحه (عمودی / افقی) */}
+              <div className="flex items-center justify-between gap-2 rounded-xl border border-[#dbe8e5] bg-[#f7faf9] px-3 py-2">
+                <div className="flex items-center gap-1.5 text-xs font-bold text-[#143934]">
+                  <Smartphone
+                    className={`h-4 w-4 text-[#2b5851] transition-transform duration-300 ${
+                      orientation === 'landscape' ? 'rotate-90' : ''
+                    }`}
+                    aria-hidden="true"
+                  />
+                  <span>جهت صفحه</span>
+                </div>
+                <div className="grid w-36 grid-cols-2 gap-1 rounded-lg bg-[#e2efec] p-0.5">
                   <button
                     type="button"
-                    disabled={busyFont}
-                    onClick={() => fileInputRef.current?.click()}
-                    className="inline-flex h-6 cursor-pointer items-center gap-1 rounded-md border border-[#b9d2cb] bg-white px-2 text-[10.5px] font-medium text-[#143934] hover:bg-[#e8f2ef] disabled:opacity-50"
-                  >
-                    <Upload className="h-3 w-3" aria-hidden="true" />
-                    <span>فایل .otf/.ttf</span>
-                  </button>
-                  <input
-                    ref={fileInputRef}
-                    type="file"
-                    accept=".otf,.ttf"
-                    onChange={(e) => void handleFontFile(e)}
-                    className="hidden"
-                  />
-                </div>
-                <select
-                  value={settings.fontId}
-                  onChange={(e) => {
-                    if (e.target.value !== 'custom') {
-                      void handlePickPresetFont(e.target.value);
-                    }
-                  }}
-                  aria-label="انتخاب فونت کتاب"
-                  className="h-8 w-full rounded-lg border border-[#c3d9d3] bg-white px-2 text-xs text-[#143934] focus:border-[#143934] focus:outline-none"
-                >
-                  {settings.fontId === 'custom' && settings.customFontName && (
-                    <option value="custom">
-                      فونت سفارشی: {settings.customFontName}
-                    </option>
-                  )}
-                  {PRESET_ARABIC_FONTS.map((font) => (
-                    <option key={font.id} value={font.id}>
-                      {font.label} ({font.styleTag})
-                    </option>
-                  ))}
-                </select>
-                {fontError && (
-                  <p className="text-[10.5px] text-[#991b1b]">{fontError}</p>
-                )}
-              </div>
-
-              {/* اندازه فونت */}
-              <div className="space-y-1 border-t border-[#dfebe8] pt-2.5">
-                <div className="flex items-center justify-between text-xs">
-                  <span className="font-bold text-[#143934]">اندازه فونت</span>
-                  <span className="text-[11px] text-[#35625b] tabular-nums">
-                    {toPersianDigits(settings.fontSizePx)}
-                  </span>
-                </div>
-                <input
-                  type="range"
-                  min={14}
-                  max={44}
-                  step={1}
-                  value={settings.fontSizePx}
-                  onChange={(e) => update({ fontSizePx: Number(e.target.value) })}
-                  className="w-full accent-[#163d38]"
-                />
-              </div>
-
-              {/* فاصله پاراگراف‌ها */}
-              <div className="space-y-1 border-t border-[#dfebe8] pt-2.5">
-                <div className="flex items-center justify-between text-xs">
-                  <span className="flex items-center gap-1.5 font-bold text-[#143934]">
-                    <span>فاصله پاراگراف‌ها</span>
-                    <span className="text-[10px] font-medium text-[#426b64]">
-                      (بر اساس فایل)
-                    </span>
-                  </span>
-                  <span className="text-[11px] text-[#35625b] tabular-nums">
-                    {toPersianDigits(settings.paragraphGapEm.toFixed(1))}
-                  </span>
-                </div>
-                <input
-                  type="range"
-                  min={0}
-                  max={3.5}
-                  step={0.1}
-                  value={settings.paragraphGapEm}
-                  onChange={(e) =>
-                    update({ paragraphGapEm: Number(e.target.value) })
-                  }
-                  className="w-full accent-[#163d38]"
-                />
-              </div>
-
-              {/* فاصله سطر */}
-              <div className="space-y-1 border-t border-[#dfebe8] pt-2.5">
-                <div className="flex items-center justify-between text-xs">
-                  <span className="font-bold text-[#143934]">فاصله سطر</span>
-                  <span className="text-[11px] text-[#35625b] tabular-nums">
-                    {toPersianDigits(settings.lineHeight.toFixed(2))}
-                  </span>
-                </div>
-                <input
-                  type="range"
-                  min={1.1}
-                  max={3.5}
-                  step={0.05}
-                  value={settings.lineHeight}
-                  onChange={(e) =>
-                    update({ lineHeight: Number(e.target.value) })
-                  }
-                  className="w-full accent-[#163d38]"
-                />
-              </div>
-
-              {/* عرض هر سطر */}
-              <div className="space-y-1 border-t border-[#dfebe8] pt-2.5">
-                <div className="flex items-center justify-between text-xs">
-                  <span className="font-bold text-[#143934]">عرض هر سطر</span>
-                  <span className="text-[11px] text-[#35625b] tabular-nums">
-                    {toPersianDigits(settings.lineWidthPercent)}٪
-                  </span>
-                </div>
-                <input
-                  type="range"
-                  min={40}
-                  max={300}
-                  step={5}
-                  value={settings.lineWidthPercent}
-                  onChange={(e) =>
-                    update({ lineWidthPercent: Number(e.target.value) })
-                  }
-                  className="w-full accent-[#163d38]"
-                />
-              </div>
-
-              {/* رنگ پس‌زمینه */}
-              <div className="space-y-1.5 border-t border-[#dfebe8] pt-2.5">
-                <span className="block text-xs font-bold text-[#143934]">
-                  رنگ پس‌زمینه
-                </span>
-                <div className="flex items-center gap-1.5">
-                  {BG_SWATCHES.map((hex) => (
-                    <button
-                      key={hex}
-                      type="button"
-                      onClick={() => update({ bgColor: hex })}
-                      style={{ backgroundColor: hex }}
-                      aria-label={`پس‌زمینه ${hex}`}
-                      className={`h-6 w-6 shrink-0 cursor-pointer rounded-full border ${
-                        settings.bgColor.toLowerCase() === hex.toLowerCase()
-                          ? 'border-[#163d38] ring-2 ring-[#163d38]/40'
-                          : 'border-[#cbd5e1]'
-                      }`}
-                    />
-                  ))}
-                  <input
-                    type="color"
-                    value={settings.bgColor}
-                    onChange={(e) => update({ bgColor: e.target.value })}
-                    aria-label="انتخاب رنگ پس‌زمینه دلخواه"
-                    className="h-6 w-8 cursor-pointer rounded border border-[#c3d9d3] bg-transparent p-0"
-                  />
-                </div>
-              </div>
-
-              {/* رنگ نوشته */}
-              <div className="space-y-1.5 border-t border-[#dfebe8] pt-2.5">
-                <span className="block text-xs font-bold text-[#143934]">
-                  رنگ نوشته
-                </span>
-                <div className="flex items-center gap-1.5">
-                  {TEXT_SWATCHES.map((hex) => (
-                    <button
-                      key={hex}
-                      type="button"
-                      onClick={() => update({ textColor: hex })}
-                      style={{ backgroundColor: hex }}
-                      aria-label={`رنگ نوشته ${hex}`}
-                      className={`h-6 w-6 shrink-0 cursor-pointer rounded-full border ${
-                        settings.textColor.toLowerCase() === hex.toLowerCase()
-                          ? 'border-[#163d38] ring-2 ring-[#163d38]/40'
-                          : 'border-[#cbd5e1]'
-                      }`}
-                    />
-                  ))}
-                  <input
-                    type="color"
-                    value={settings.textColor}
-                    onChange={(e) => update({ textColor: e.target.value })}
-                    aria-label="انتخاب رنگ نوشته دلخواه"
-                    className="h-6 w-8 cursor-pointer rounded border border-[#c3d9d3] bg-transparent p-0"
-                  />
-                </div>
-              </div>
-            </section>
-
-            {/* ستون / بخش ۲: ضبط صوت و ترازبندی */}
-            <section className="space-y-3 rounded-xl border border-[#dfebe8] bg-[#f6faf9] p-3">
-              <h3 className="text-[11px] font-bold text-[#35625b]">
-                تنظیمات ضبط و صوت
-              </h3>
-
-              {/* وضعیت و درخواست دسترسی میکروفون */}
-              <div className="space-y-2 rounded-lg border border-[#d5e4e0] bg-white p-2.5">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-1.5 text-xs font-bold text-[#143934]">
-                    <Mic className="h-3.5 w-3.5 text-[#35625b]" aria-hidden="true" />
-                    <span>دسترسی میکروفون</span>
-                  </div>
-                  <span
-                    className={`rounded-full px-2 py-0.5 text-[10.5px] font-semibold ${
-                      micPerm === 'granted'
-                        ? 'bg-[#dcfce7] text-[#166534]'
-                        : micPerm === 'denied'
-                          ? 'bg-[#fee2e2] text-[#991b1b]'
-                          : 'bg-[#fef3c7] text-[#92400e]'
+                    aria-pressed={orientation === 'portrait'}
+                    onClick={() => onOrientationChange('portrait')}
+                    className={`h-7 cursor-pointer rounded-md text-[11px] font-semibold transition-colors ${
+                      orientation === 'portrait'
+                        ? 'bg-[#163d38] text-white'
+                        : 'text-[#35625b] hover:text-[#143934]'
                     }`}
                   >
-                    {micPerm === 'granted'
-                      ? 'فعال'
-                      : micPerm === 'denied'
-                        ? 'مسدود / رد شده'
-                        : micPerm === 'unsupported'
-                          ? 'پشتیبانی نمی‌شود'
-                          : 'در انتظار اجازه'}
-                  </span>
+                    عمودی
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={orientation === 'landscape'}
+                    onClick={() => onOrientationChange('landscape')}
+                    className={`h-7 cursor-pointer rounded-md text-[11px] font-semibold transition-colors ${
+                      orientation === 'landscape'
+                        ? 'bg-[#163d38] text-white'
+                        : 'text-[#35625b] hover:text-[#143934]'
+                    }`}
+                  >
+                    افقی
+                  </button>
+                </div>
+              </div>
+
+              {/* متن و چیدمان */}
+              <SectionCard
+                icon={<Type className="h-3.5 w-3.5" aria-hidden="true" />}
+                title="متن و چیدمان"
+              >
+                {/* فونت */}
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-semibold text-[#143934]">
+                      فونت
+                    </span>
+                    <button
+                      type="button"
+                      disabled={busyFont}
+                      onClick={() => fileInputRef.current?.click()}
+                      className="inline-flex h-6 cursor-pointer items-center gap-1 rounded-md border border-[#b9d2cb] bg-white px-2 text-[10.5px] font-medium text-[#143934] hover:bg-[#e8f2ef] disabled:opacity-50"
+                    >
+                      <Upload className="h-3 w-3" aria-hidden="true" />
+                      <span>فایل .otf/.ttf</span>
+                    </button>
+                    <input
+                      ref={fileInputRef}
+                      type="file"
+                      accept=".otf,.ttf"
+                      onChange={(e) => void handleFontFile(e)}
+                      className="hidden"
+                    />
+                  </div>
+                  <select
+                    value={settings.fontId}
+                    onChange={(e) => {
+                      if (e.target.value !== 'custom') {
+                        void handlePickPresetFont(e.target.value);
+                      }
+                    }}
+                    aria-label="انتخاب فونت کتاب"
+                    className="h-8 w-full rounded-lg border border-[#c3d9d3] bg-white px-2 text-xs text-[#143934] focus:border-[#143934] focus:outline-none"
+                  >
+                    {settings.fontId === 'custom' && settings.customFontName && (
+                      <option value="custom">
+                        فونت سفارشی: {settings.customFontName}
+                      </option>
+                    )}
+                    {PRESET_ARABIC_FONTS.map((font) => (
+                      <option key={font.id} value={font.id}>
+                        {font.label} ({font.styleTag})
+                      </option>
+                    ))}
+                  </select>
+                  {fontError && (
+                    <p className="text-[10.5px] text-[#991b1b]">{fontError}</p>
+                  )}
                 </div>
 
-                {micPerm !== 'granted' && micPerm !== 'unsupported' && (
+                <div className="space-y-2.5 border-t border-[#e3eeeb] pt-2.5">
+                  <SliderRow
+                    label="اندازه فونت"
+                    valueLabel={toPersianDigits(settings.fontSizePx)}
+                    min={14}
+                    max={44}
+                    step={1}
+                    value={settings.fontSizePx}
+                    onChange={(v) => update({ fontSizePx: v })}
+                  />
+                  <SliderRow
+                    label="فاصله پاراگراف‌ها"
+                    sublabel="بر اساس فایل"
+                    valueLabel={toPersianDigits(settings.paragraphGapEm.toFixed(1))}
+                    min={0}
+                    max={3.5}
+                    step={0.1}
+                    value={settings.paragraphGapEm}
+                    onChange={(v) => update({ paragraphGapEm: v })}
+                  />
+                  <SliderRow
+                    label="فاصله سطر"
+                    valueLabel={toPersianDigits(settings.lineHeight.toFixed(2))}
+                    min={1.1}
+                    max={3.5}
+                    step={0.05}
+                    value={settings.lineHeight}
+                    onChange={(v) => update({ lineHeight: v })}
+                  />
+                  <SliderRow
+                    label="عرض هر سطر"
+                    valueLabel={`${toPersianDigits(settings.lineWidthPercent)}٪`}
+                    min={40}
+                    max={300}
+                    step={5}
+                    value={settings.lineWidthPercent}
+                    onChange={(v) => update({ lineWidthPercent: v })}
+                  />
+                </div>
+              </SectionCard>
+
+              {/* رنگ صفحه و نوشته */}
+              <SectionCard
+                icon={<Palette className="h-3.5 w-3.5" aria-hidden="true" />}
+                title="رنگ‌ها"
+              >
+                <div className="space-y-1.5">
+                  <span className="block text-xs font-semibold text-[#143934]">
+                    پس‌زمینه
+                  </span>
+                  <div className="flex items-center gap-1.5">
+                    {BG_SWATCHES.map((hex) => (
+                      <button
+                        key={hex}
+                        type="button"
+                        onClick={() => update({ bgColor: hex })}
+                        style={{ backgroundColor: hex }}
+                        aria-label={`پس‌زمینه ${hex}`}
+                        className={`h-6 w-6 shrink-0 cursor-pointer rounded-full border ${
+                          settings.bgColor.toLowerCase() === hex.toLowerCase()
+                            ? 'border-[#163d38] ring-2 ring-[#163d38]/40'
+                            : 'border-[#cbd5e1]'
+                        }`}
+                      />
+                    ))}
+                    <input
+                      type="color"
+                      value={settings.bgColor}
+                      onChange={(e) => update({ bgColor: e.target.value })}
+                      aria-label="انتخاب رنگ پس‌زمینه دلخواه"
+                      className="h-6 w-8 cursor-pointer rounded border border-[#c3d9d3] bg-transparent p-0"
+                    />
+                  </div>
+                </div>
+
+                <div className="space-y-1.5 border-t border-[#e3eeeb] pt-2">
+                  <span className="block text-xs font-semibold text-[#143934]">
+                    رنگ نوشته
+                  </span>
+                  <div className="flex items-center gap-1.5">
+                    {TEXT_SWATCHES.map((hex) => (
+                      <button
+                        key={hex}
+                        type="button"
+                        onClick={() => update({ textColor: hex })}
+                        style={{ backgroundColor: hex }}
+                        aria-label={`رنگ نوشته ${hex}`}
+                        className={`h-6 w-6 shrink-0 cursor-pointer rounded-full border ${
+                          settings.textColor.toLowerCase() === hex.toLowerCase()
+                            ? 'border-[#163d38] ring-2 ring-[#163d38]/40'
+                            : 'border-[#cbd5e1]'
+                        }`}
+                      />
+                    ))}
+                    <input
+                      type="color"
+                      value={settings.textColor}
+                      onChange={(e) => update({ textColor: e.target.value })}
+                      aria-label="انتخاب رنگ نوشته دلخواه"
+                      className="h-6 w-8 cursor-pointer rounded border border-[#c3d9d3] bg-transparent p-0"
+                    />
+                  </div>
+                </div>
+              </SectionCard>
+            </div>
+
+            {/* ستون دوم: ضبط صوت و ترازبندی */}
+            <div className="space-y-2.5">
+              {/* صوت و پخش */}
+              <SectionCard
+                icon={<Volume2 className="h-3.5 w-3.5" aria-hidden="true" />}
+                title="صوت و پخش"
+              >
+                {micPerm !== 'unsupported' && (
                   <button
                     type="button"
                     disabled={busyMic}
@@ -462,212 +517,186 @@ export function AslahSettingsModal({
                         setBusyMic(false);
                       }
                     }}
-                    className="inline-flex h-8 w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg bg-[#163d38] px-3 text-[11px] font-semibold text-white transition-colors hover:bg-[#102c28] disabled:opacity-60"
+                    className="inline-flex h-8 w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-[#b9d2cb] bg-white px-3 text-[11.5px] font-semibold text-[#143934] transition-colors hover:bg-[#e8f2ef] disabled:opacity-60"
                   >
-                    <Mic className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>
-                      {micPerm === 'denied' ? 'درخواست مجدد اجازه میکروفون' : 'درخواست دسترسی میکروفون'}
-                    </span>
+                    <Mic className="h-3.5 w-3.5 text-[#2b5851]" aria-hidden="true" />
+                    <span>درخواست دسترسی میکروفون</span>
                   </button>
                 )}
 
-                {micPerm === 'denied' && (
-                  <p className="text-[10.5px] leading-relaxed text-[#7f1d1d]">
-                    اگر پنجره اجازه باز نشد، در گوشی (HyperOS / اندروید) به مسیر تنظیمات ← برنامه‌ها ← مدیریت برنامه‌ها ← انسه ← مجوزها بروید و میکروفون را روی «مجاز» بگذارید.
-                  </p>
-                )}
-              </div>
-
-              {/* پخش روی آیکون صوت یا پنهان */}
-              <div className="space-y-1.5">
-                <span className="block text-xs font-bold text-[#143934]">
-                  تنظیمات پخش روی آیکون صوت
-                </span>
-                <div className="grid grid-cols-2 gap-1 rounded-lg bg-[#e2efec] p-0.5">
-                  <button
-                    type="button"
-                    onClick={() => update({ playbackVisibility: 'visible' })}
-                    aria-pressed={settings.playbackVisibility === 'visible'}
-                    className={`h-8 cursor-pointer rounded-md text-[11px] font-semibold transition-colors ${
-                      settings.playbackVisibility === 'visible'
-                        ? 'bg-[#163d38] text-white'
-                        : 'text-[#35625b] hover:text-[#143934]'
-                    }`}
-                  >
-                    روی آیکون صوت
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => update({ playbackVisibility: 'hidden' })}
-                    aria-pressed={settings.playbackVisibility === 'hidden'}
-                    className={`h-8 cursor-pointer rounded-md text-[11px] font-semibold transition-colors ${
-                      settings.playbackVisibility === 'hidden'
-                        ? 'bg-[#163d38] text-white'
-                        : 'text-[#35625b] hover:text-[#143934]'
-                    }`}
-                  >
-                    پنهان (دوبار کلیک)
-                  </button>
+                <div className="space-y-1.5 border-t border-[#e3eeeb] pt-2">
+                  <span className="block text-xs font-semibold text-[#143934]">
+                    تنظیمات پخش روی آیکون صوت
+                  </span>
+                  <div className="grid grid-cols-2 gap-1 rounded-lg bg-[#e2efec] p-0.5">
+                    <button
+                      type="button"
+                      onClick={() => update({ playbackVisibility: 'visible' })}
+                      aria-pressed={settings.playbackVisibility === 'visible'}
+                      className={`h-8 cursor-pointer rounded-md text-[11px] font-semibold transition-colors ${
+                        settings.playbackVisibility === 'visible'
+                          ? 'bg-[#163d38] text-white'
+                          : 'text-[#35625b] hover:text-[#143934]'
+                      }`}
+                    >
+                      روی آیکون صوت
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => update({ playbackVisibility: 'hidden' })}
+                      aria-pressed={settings.playbackVisibility === 'hidden'}
+                      className={`h-8 cursor-pointer rounded-md text-[11px] font-semibold transition-colors ${
+                        settings.playbackVisibility === 'hidden'
+                          ? 'bg-[#163d38] text-white'
+                          : 'text-[#35625b] hover:text-[#143934]'
+                      }`}
+                    >
+                      پنهان (دوبار کلیک)
+                    </button>
+                  </div>
                 </div>
-              </div>
+              </SectionCard>
 
-              {/* تعیین آستانه */}
-              <div className="border-t border-[#dfebe8] pt-2.5">
+              {/* ترازبندی و هاله */}
+              <SectionCard
+                icon={<SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />}
+                title="ترازبندی و هاله"
+              >
                 <AslahToggle
                   label="تعیین آستانه"
-                  description="دو خط موازی رنگی در دو طرف صوت نمایش داده می‌شود تا با جابه‌جایی و قفل کردن، محدوده را مشخص کنید."
+                  description="نمایش دو خط موازی رنگی برای مشخص کردن محدوده صوت."
                   checked={settings.thresholdEnabled}
                   onChange={(next) => update({ thresholdEnabled: next })}
                 />
-              </div>
 
-              {/* طول تراز */}
-              <div className="space-y-1.5 border-t border-[#dfebe8] pt-2.5">
-                <span className="block text-xs font-bold text-[#143934]">
-                  طول تراز
-                </span>
-                <div className="grid grid-cols-2 gap-1 rounded-lg bg-[#e2efec] p-0.5">
-                  <button
-                    type="button"
-                    onClick={() => update({ thresholdLengthMode: 'text-width' })}
-                    aria-pressed={settings.thresholdLengthMode === 'text-width'}
-                    className={`h-8 cursor-pointer rounded-md text-[11px] font-semibold transition-colors ${
-                      settings.thresholdLengthMode === 'text-width'
-                        ? 'bg-[#163d38] text-white'
-                        : 'text-[#35625b] hover:text-[#143934]'
-                    }`}
-                  >
-                    هم‌اندازه عرض متن
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => update({ thresholdLengthMode: 'manual' })}
-                    aria-pressed={settings.thresholdLengthMode === 'manual'}
-                    className={`h-8 cursor-pointer rounded-md text-[11px] font-semibold transition-colors ${
-                      settings.thresholdLengthMode === 'manual'
-                        ? 'bg-[#163d38] text-white'
-                        : 'text-[#35625b] hover:text-[#143934]'
-                    }`}
-                  >
-                    تنظیم دستی از وسط
-                  </button>
+                <div className="border-t border-[#e3eeeb] pt-2">
+                  <AslahToggle
+                    label="هاله بین دو خط"
+                    checked={settings.thresholdHaloEnabled}
+                    onChange={(next) => update({ thresholdHaloEnabled: next })}
+                  />
                 </div>
-                {settings.thresholdLengthMode === 'manual' && (
-                  <div className="pt-1">
-                    <div className="flex items-center justify-between text-[11px] text-[#35625b]">
-                      <span>طول خط</span>
-                      <span className="tabular-nums">
-                        {toPersianDigits(settings.thresholdManualWidthPercent)}٪
-                      </span>
-                    </div>
-                    <input
-                      type="range"
-                      min={20}
-                      max={300}
-                      step={5}
-                      value={settings.thresholdManualWidthPercent}
-                      onChange={(e) =>
-                        update({
-                          thresholdManualWidthPercent: Number(e.target.value),
-                        })
-                      }
-                      className="w-full accent-[#163d38]"
-                    />
-                  </div>
-                )}
-              </div>
 
-              {/* رنگ‌بندی */}
-              <div className="space-y-1.5 border-t border-[#dfebe8] pt-2.5">
-                <span className="block text-xs font-bold text-[#143934]">
-                  رنگ‌بندی تراز
-                </span>
-                <div className="grid grid-cols-2 gap-1 rounded-lg bg-[#e2efec] p-0.5">
-                  <button
-                    type="button"
-                    onClick={() => update({ thresholdColorMode: 'random' })}
-                    aria-pressed={settings.thresholdColorMode === 'random'}
-                    className={`h-8 cursor-pointer rounded-md text-[11px] font-semibold transition-colors ${
-                      settings.thresholdColorMode === 'random'
-                        ? 'bg-[#163d38] text-white'
-                        : 'text-[#35625b] hover:text-[#143934]'
-                    }`}
-                  >
-                    تصادفی
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => update({ thresholdColorMode: 'manual' })}
-                    aria-pressed={settings.thresholdColorMode === 'manual'}
-                    className={`h-8 cursor-pointer rounded-md text-[11px] font-semibold transition-colors ${
-                      settings.thresholdColorMode === 'manual'
-                        ? 'bg-[#163d38] text-white'
-                        : 'text-[#35625b] hover:text-[#143934]'
-                    }`}
-                  >
-                    انتخاب دستی
-                  </button>
-                </div>
-                {settings.thresholdColorMode === 'manual' && (
-                  <div className="flex items-center gap-1.5 pt-1">
-                    {THRESHOLD_COLOR_SWATCHES.map((hex) => (
-                      <button
-                        key={hex}
-                        type="button"
-                        onClick={() => update({ thresholdManualColor: hex })}
-                        style={{ backgroundColor: hex }}
-                        aria-label={`رنگ تراز ${hex}`}
-                        className={`h-6 w-6 shrink-0 cursor-pointer rounded-full border ${
-                          settings.thresholdManualColor.toLowerCase() ===
-                          hex.toLowerCase()
-                            ? 'border-[#163d38] ring-2 ring-[#163d38]/40'
-                            : 'border-[#cbd5e1]'
-                        }`}
-                      />
-                    ))}
-                    <input
-                      type="color"
-                      value={settings.thresholdManualColor}
-                      onChange={(e) =>
-                        update({ thresholdManualColor: e.target.value })
-                      }
-                      aria-label="انتخاب رنگ دستی خط تراز"
-                      className="h-6 w-8 cursor-pointer rounded border border-[#c3d9d3] bg-transparent p-0"
-                    />
-                  </div>
-                )}
-              </div>
-
-              {/* هاله بین دو خط */}
-              <div className="border-t border-[#dfebe8] pt-2.5">
-                <AslahToggle
-                  label="هاله بین دو خط"
-                  checked={settings.thresholdHaloEnabled}
-                  onChange={(next) => update({ thresholdHaloEnabled: next })}
-                />
-              </div>
-
-              {/* ضخامت خط تراز */}
-              <div className="space-y-1 border-t border-[#dfebe8] pt-2.5">
-                <div className="flex items-center justify-between text-xs">
-                  <span className="font-bold text-[#143934]">ضخامت خط تراز</span>
-                  <span className="text-[11px] text-[#35625b] tabular-nums">
-                    {toPersianDigits(settings.thresholdThicknessPx)}px
+                <div className="space-y-1.5 border-t border-[#e3eeeb] pt-2">
+                  <span className="block text-xs font-semibold text-[#143934]">
+                    طول تراز
                   </span>
+                  <div className="grid grid-cols-2 gap-1 rounded-lg bg-[#e2efec] p-0.5">
+                    <button
+                      type="button"
+                      onClick={() => update({ thresholdLengthMode: 'text-width' })}
+                      aria-pressed={settings.thresholdLengthMode === 'text-width'}
+                      className={`h-8 cursor-pointer rounded-md text-[11px] font-semibold transition-colors ${
+                        settings.thresholdLengthMode === 'text-width'
+                          ? 'bg-[#163d38] text-white'
+                          : 'text-[#35625b] hover:text-[#143934]'
+                      }`}
+                    >
+                      هم‌اندازه عرض متن
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => update({ thresholdLengthMode: 'manual' })}
+                      aria-pressed={settings.thresholdLengthMode === 'manual'}
+                      className={`h-8 cursor-pointer rounded-md text-[11px] font-semibold transition-colors ${
+                        settings.thresholdLengthMode === 'manual'
+                          ? 'bg-[#163d38] text-white'
+                          : 'text-[#35625b] hover:text-[#143934]'
+                      }`}
+                    >
+                      تنظیم دستی از وسط
+                    </button>
+                  </div>
+                  {settings.thresholdLengthMode === 'manual' && (
+                    <div className="pt-1">
+                      <SliderRow
+                        label="طول خط"
+                        valueLabel={`${toPersianDigits(settings.thresholdManualWidthPercent)}٪`}
+                        min={20}
+                        max={300}
+                        step={5}
+                        value={settings.thresholdManualWidthPercent}
+                        onChange={(v) =>
+                          update({ thresholdManualWidthPercent: v })
+                        }
+                      />
+                    </div>
+                  )}
                 </div>
-                <input
-                  type="range"
-                  min={1}
-                  max={8}
-                  step={0.5}
-                  value={settings.thresholdThicknessPx}
-                  onChange={(e) =>
-                    update({ thresholdThicknessPx: Number(e.target.value) })
-                  }
-                  className="w-full accent-[#163d38]"
-                />
-              </div>
-            </section>
+
+                <div className="space-y-1.5 border-t border-[#e3eeeb] pt-2">
+                  <span className="block text-xs font-semibold text-[#143934]">
+                    رنگ‌بندی تراز
+                  </span>
+                  <div className="grid grid-cols-2 gap-1 rounded-lg bg-[#e2efec] p-0.5">
+                    <button
+                      type="button"
+                      onClick={() => update({ thresholdColorMode: 'random' })}
+                      aria-pressed={settings.thresholdColorMode === 'random'}
+                      className={`h-8 cursor-pointer rounded-md text-[11px] font-semibold transition-colors ${
+                        settings.thresholdColorMode === 'random'
+                          ? 'bg-[#163d38] text-white'
+                          : 'text-[#35625b] hover:text-[#143934]'
+                      }`}
+                    >
+                      تصادفی (متفاوت با قبلی)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => update({ thresholdColorMode: 'manual' })}
+                      aria-pressed={settings.thresholdColorMode === 'manual'}
+                      className={`h-8 cursor-pointer rounded-md text-[11px] font-semibold transition-colors ${
+                        settings.thresholdColorMode === 'manual'
+                          ? 'bg-[#163d38] text-white'
+                          : 'text-[#35625b] hover:text-[#143934]'
+                      }`}
+                    >
+                      انتخاب دستی
+                    </button>
+                  </div>
+                  {settings.thresholdColorMode === 'manual' && (
+                    <div className="flex items-center gap-1.5 pt-1">
+                      {THRESHOLD_COLOR_SWATCHES.map((hex) => (
+                        <button
+                          key={hex}
+                          type="button"
+                          onClick={() => update({ thresholdManualColor: hex })}
+                          style={{ backgroundColor: hex }}
+                          aria-label={`رنگ تراز ${hex}`}
+                          className={`h-6 w-6 shrink-0 cursor-pointer rounded-full border ${
+                            settings.thresholdManualColor.toLowerCase() ===
+                            hex.toLowerCase()
+                              ? 'border-[#163d38] ring-2 ring-[#163d38]/40'
+                              : 'border-[#cbd5e1]'
+                          }`}
+                        />
+                      ))}
+                      <input
+                        type="color"
+                        value={settings.thresholdManualColor}
+                        onChange={(e) =>
+                          update({ thresholdManualColor: e.target.value })
+                        }
+                        aria-label="انتخاب رنگ دستی خط تراز"
+                        className="h-6 w-8 cursor-pointer rounded border border-[#c3d9d3] bg-transparent p-0"
+                      />
+                    </div>
+                  )}
+                </div>
+
+                <div className="border-t border-[#e3eeeb] pt-2">
+                  <SliderRow
+                    label="ضخامت خط تراز"
+                    valueLabel={`${toPersianDigits(settings.thresholdThicknessPx)}px`}
+                    min={1}
+                    max={8}
+                    step={0.5}
+                    value={settings.thresholdThicknessPx}
+                    onChange={(v) => update({ thresholdThicknessPx: v })}
+                  />
+                </div>
+              </SectionCard>
+            </div>
           </div>
         </div>
       </section>

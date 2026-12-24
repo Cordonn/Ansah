@@ -104,9 +104,14 @@ export const ASLAH_RANDOM_THRESHOLD_COLORS = [
   '#a16207',
 ];
 
-export function pickRandomThresholdColor(): string {
-  const idx = Math.floor(Math.random() * ASLAH_RANDOM_THRESHOLD_COLORS.length);
-  return ASLAH_RANDOM_THRESHOLD_COLORS[idx];
+export function pickRandomThresholdColor(previousColor?: string | null): string {
+  const prev = (previousColor || '').trim().toLowerCase();
+  const candidates = prev
+    ? ASLAH_RANDOM_THRESHOLD_COLORS.filter((c) => c.toLowerCase() !== prev)
+    : ASLAH_RANDOM_THRESHOLD_COLORS;
+  const pool = candidates.length > 0 ? candidates : ASLAH_RANDOM_THRESHOLD_COLORS;
+  const idx = Math.floor(Math.random() * pool.length);
+  return pool[idx];
 }
 
 export const DEFAULT_ASLAH_SETTINGS: AslahSettings = {
