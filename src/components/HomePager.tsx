@@ -145,9 +145,9 @@ export function HomePager({
         </div>
       </div>
 
-      {/* نشانگر ظریف پایین صفحه برای کشیدن یا لمس مستقیم بین انسه و اصلح */}
+      {/* نشانگر ظریف پایین صفحه منطبق با جهت واقعی صفحات: انسه (چپ) ↔ اصلح (راست) */}
       <nav
-        dir="rtl"
+        dir="ltr"
         aria-label="بخش‌های اصلی"
         className="pointer-events-none absolute inset-x-0 bottom-2 z-20 flex items-center justify-center"
       >

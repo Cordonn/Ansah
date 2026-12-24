@@ -1347,8 +1347,11 @@ export function StudyView({
                       lang="ar"
                       aria-pressed={isSelected}
                       onClick={() => handleWordClick(idx)}
-                      style={{ color: colors.arabicText }}
-                      className={`font-arabic cursor-pointer whitespace-nowrap rounded-md px-[0.11em] py-[0.06em] font-semibold leading-[1.68] transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 ${
+                      style={{
+                        color: colors.arabicText,
+                        fontSynthesisWeight: 'none',
+                      }}
+                      className={`font-arabic cursor-pointer whitespace-nowrap rounded-md px-[0.11em] py-[0.06em] font-normal leading-[1.68] transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 ${
                         isSelected
                           ? isDarkBg
                             ? 'bg-white/15 ring-1 ring-white/35 focus-visible:ring-white/60'

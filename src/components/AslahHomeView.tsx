@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import {
+  Bookmark,
   BookOpen,
   Check,
   Download,
@@ -13,17 +14,21 @@ import {
 import { GitHubConfig, toPersianDigits } from '../data/topics';
 import {
   AslahBookItem,
+  AslahBookmark,
   GitHubBookFile,
   formatBookTitleFromFileName,
+  getBookmarkGradientById,
 } from '../types/aslah';
 import {
   fetchGitHubBookFile,
   normalizeBooksGitHubConfig,
 } from '../utils/githubBooks';
+import { DEFAULT_PERSIAN_FONT_STACK } from '../utils/customFont';
 import { useRotatedScroll } from '../hooks/useRotatedScroll';
 
 interface AslahHomeViewProps {
   books: AslahBookItem[];
+  bookmarks: AslahBookmark[];
   orientation: 'portrait' | 'landscape';
   isCssRotated?: boolean;
   onOrientationChange: (mode: 'portrait' | 'landscape') => void;
@@ -39,10 +44,15 @@ interface AslahHomeViewProps {
   onAddBook: (book: AslahBookItem) => void;
   onDeleteBook: (bookId: string) => void;
   onSelectBook: (book: AslahBookItem) => void;
+  onOpenBookmark: (bookmark: AslahBookmark) => void;
+  onDeleteBookmark: (bookmarkId: string) => void;
 }
+
+type BookmarkTab = 'grouped' | 'chronological';
 
 export function AslahHomeView({
   books,
+  bookmarks,
   orientation,
   isCssRotated = false,
   onOrientationChange,
@@ -55,9 +65,13 @@ export function AslahHomeView({
   onAddBook,
   onDeleteBook,
   onSelectBook,
+  onOpenBookmark,
+  onDeleteBookmark,
 }: AslahHomeViewProps) {
   const isLandscape = orientation === 'landscape';
   const [showDrawer, setShowDrawer] = useState(false);
+  const [showBookmarks, setShowBookmarks] = useState(false);
+  const [bookmarkTab, setBookmarkTab] = useState<BookmarkTab>('grouped');
   const [repoInput, setRepoInput] = useState(githubConfig.repo);
   const [branchInput, setBranchInput] = useState(githubConfig.branch);
   const [folderInput, setFolderInput] = useState(githubConfig.folder);
@@ -67,8 +81,10 @@ export function AslahHomeView({
 
   const mainScrollRef = useRef<HTMLElement | null>(null);
   const drawerScrollRef = useRef<HTMLDivElement | null>(null);
+  const bookmarksScrollRef = useRef<HTMLDivElement | null>(null);
   useRotatedScroll(mainScrollRef, isCssRotated, books.length);
   useRotatedScroll(drawerScrollRef, isCssRotated && showDrawer, showDrawer);
+  useRotatedScroll(bookmarksScrollRef, isCssRotated && showBookmarks, showBookmarks);
   const scrollTouchClass = isCssRotated ? 'touch-auto' : 'touch-pan-y';
 
   useEffect(() => {
@@ -78,13 +94,16 @@ export function AslahHomeView({
   }, [githubConfig.repo, githubConfig.branch, githubConfig.folder]);
 
   useEffect(() => {
-    if (!showDrawer) return;
+    if (!showDrawer && !showBookmarks) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setShowDrawer(false);
+      if (e.key === 'Escape') {
+        setShowDrawer(false);
+        setShowBookmarks(false);
+      }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [showDrawer]);
+  }, [showDrawer, showBookmarks]);
 
   const loadFilesList = async (overrideCfg?: GitHubConfig) => {
     const cfg = normalizeBooksGitHubConfig(
@@ -142,6 +161,17 @@ export function AslahHomeView({
       ? drawerNotice || `پوشه «${githubConfig.folder}» خالی است یا هنوز فایل TXT ندارد.`
       : '';
 
+  const resolvedBookmarks = bookmarks.filter((bm) =>
+    books.some((b) => b.id === bm.bookId)
+  );
+
+  const groupedByBook = books
+    .map((book) => ({
+      book,
+      items: resolvedBookmarks.filter((bm) => bm.bookId === book.id),
+    }))
+    .filter((group) => group.items.length > 0);
+
   return (
     <div
       className="relative flex h-full w-full flex-col overflow-hidden"
@@ -149,11 +179,29 @@ export function AslahHomeView({
         background: 'linear-gradient(160deg, #102b28 0%, #163d38 55%, #1d514a 100%)',
       }}
     >
-      {/* نوار بالای ساده: دکمه چرخش تکی + عنوان آرام اصلح */}
+      {/* نوار بالای اصلح: نشانک‌ها (عیناً مثل انسه) + دکمه چرخش تکی + تعداد کتب */}
       <div className="relative z-20 mx-auto w-full max-w-6xl shrink-0 px-4 pt-3.5 pb-2 sm:px-6 sm:pt-4">
         <header className="text-center text-white">
           <div className={`flex items-center justify-between gap-2 ${isLandscape ? 'mb-1.5' : 'mb-2.5'}`}>
-            <span className="text-xs font-medium text-[#d8eadf]/80">کتب</span>
+            <button
+              type="button"
+              onClick={() => {
+                setShowDrawer(false);
+                setShowBookmarks(true);
+              }}
+              aria-expanded={showBookmarks}
+              className="inline-flex h-8 cursor-pointer items-center gap-1 whitespace-nowrap rounded-lg border border-[#d8b44c]/40 bg-white/10 px-2 text-xs font-medium text-white transition-colors duration-150 hover:border-[#d8b44c]/75 hover:bg-white/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d8b44c]/70 sm:px-2.5"
+            >
+              <Bookmark
+                className={`h-3.5 w-3.5 shrink-0 ${
+                  resolvedBookmarks.length > 0
+                    ? 'fill-amber-400 text-amber-300'
+                    : 'text-[#f0d88b]'
+                }`}
+                aria-hidden="true"
+              />
+              <span>نشانک‌ها ({toPersianDigits(resolvedBookmarks.length)})</span>
+            </button>
 
             <button
               type="button"
@@ -459,6 +507,213 @@ export function AslahHomeView({
                       );
                     })}
                   </ul>
+                </div>
+              )}
+            </div>
+          </section>
+        </div>
+      )}
+
+      {/* پنجره نشانک‌های اصلح (تفکیک بر اساس موضوع/منبع و همه یکجا) */}
+      {showBookmarks && (
+        <div
+          style={{ fontFamily: DEFAULT_PERSIAN_FONT_STACK }}
+          className={`absolute inset-0 z-40 flex items-center justify-center bg-[#061412]/65 backdrop-blur-[2px] ${
+            isLandscape ? 'p-1.5' : 'p-3'
+          }`}
+          onClick={() => setShowBookmarks(false)}
+        >
+          <section
+            role="dialog"
+            aria-modal="true"
+            aria-label="فهرست نشانک‌های اصلح"
+            style={{ fontFamily: DEFAULT_PERSIAN_FONT_STACK }}
+            onClick={(e) => e.stopPropagation()}
+            className={`flex w-full max-w-2xl flex-col overflow-hidden bg-white text-[#143934] shadow-2xl ${
+              isLandscape
+                ? 'h-[95%] max-h-[95%] rounded-xl'
+                : 'max-h-[88%] rounded-2xl'
+            }`}
+          >
+            <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[#d5e4e0] px-4 py-3">
+              <div className="flex flex-wrap items-center gap-2.5">
+                <h2 className="flex items-center gap-1.5 text-base font-bold text-[#143934]">
+                  <Bookmark
+                    className="h-4.5 w-4.5 fill-[#d97706] text-[#b45309]"
+                    aria-hidden="true"
+                  />
+                  <span>نشانک‌های اصلح</span>
+                </h2>
+
+                {resolvedBookmarks.length > 0 && (
+                  <div
+                    role="tablist"
+                    aria-label="نحوه نمایش نشانک‌های اصلح"
+                    className="inline-flex items-center gap-1 rounded-lg bg-[#e6f0ed] p-0.5"
+                  >
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={bookmarkTab === 'grouped'}
+                      onClick={() => setBookmarkTab('grouped')}
+                      className={`cursor-pointer whitespace-nowrap rounded-md px-3 py-1 text-xs font-semibold transition-colors ${
+                        bookmarkTab === 'grouped'
+                          ? 'bg-white text-[#143934] shadow-xs'
+                          : 'text-[#35625b] hover:text-[#143934]'
+                      }`}
+                    >
+                      بر اساس منبع
+                    </button>
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={bookmarkTab === 'chronological'}
+                      onClick={() => setBookmarkTab('chronological')}
+                      className={`cursor-pointer whitespace-nowrap rounded-md px-3 py-1 text-xs font-semibold transition-colors ${
+                        bookmarkTab === 'chronological'
+                          ? 'bg-white text-[#143934] shadow-xs'
+                          : 'text-[#35625b] hover:text-[#143934]'
+                      }`}
+                    >
+                      همه یکجا
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setShowBookmarks(false)}
+                aria-label="بستن فهرست نشانک‌ها"
+                className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg border border-[#d5e4e0] text-[#35625b] transition-colors hover:bg-[#eef5f3]"
+              >
+                <X className="h-4.5 w-4.5" aria-hidden="true" />
+              </button>
+            </div>
+
+            <div
+              ref={bookmarksScrollRef}
+              className={`flex-1 min-h-0 overflow-y-auto overscroll-contain ${scrollTouchClass} ${
+                isLandscape ? 'p-3.5 pb-8' : 'p-4 pb-6'
+              }`}
+            >
+              {resolvedBookmarks.length === 0 ? (
+                <p className="py-8 text-center text-sm text-[#4d756e]">
+                  هنوز بخشی از کتاب‌ها را نشانک‌گذاری نکرده‌اید. در صفحه مطالعه از دکمه مکان و دفتر یادداشت استفاده کنید.
+                </p>
+              ) : bookmarkTab === 'grouped' ? (
+                <div className="space-y-4">
+                  {groupedByBook.map(({ book, items }) => (
+                    <div key={book.id}>
+                      <div className="mb-2 flex flex-wrap items-center gap-1.5">
+                        <BookOpen className="h-4 w-4 text-[#163d38]" aria-hidden="true" />
+                        <span className="text-base font-bold text-[#143934]">
+                          {book.title}
+                        </span>
+                        <span className="text-xs text-[#557e77] tabular-nums">
+                          ({toPersianDigits(items.length)})
+                        </span>
+                      </div>
+
+                      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                        {items.map((bm) => {
+                          const grad = getBookmarkGradientById(bm.gradientId);
+                          return (
+                            <div
+                              key={bm.id}
+                              className="relative flex items-start justify-between gap-2 overflow-hidden rounded-xl border border-[#d5e4e0] bg-[#f7faf9] p-3 pr-3.5 transition-colors hover:border-[#8db0a7]"
+                            >
+                              <span
+                                aria-hidden="true"
+                                style={{ background: grad.lineGradient }}
+                                className="absolute inset-y-0 right-0 w-1.5"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setShowBookmarks(false);
+                                  onOpenBookmark(bm);
+                                }}
+                                className="min-w-0 flex-1 cursor-pointer text-right focus-visible:outline-none"
+                              >
+                                <p className="line-clamp-2 text-sm font-medium leading-relaxed text-[#143934]">
+                                  {bm.excerpt}
+                                </p>
+                                {bm.note && (
+                                  <p className="mt-1 truncate text-xs font-semibold text-[#9d174d]">
+                                    یادداشت: {bm.note}
+                                  </p>
+                                )}
+                              </button>
+
+                              <button
+                                type="button"
+                                onClick={() => onDeleteBookmark(bm.id)}
+                                aria-label="حذف نشانک"
+                                title="حذف نشانک"
+                                className="inline-flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-lg text-[#557e77] transition-colors hover:bg-red-50 hover:text-[#b91c1c]"
+                              >
+                                <Trash2 className="h-4 w-4" aria-hidden="true" />
+                              </button>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                  {resolvedBookmarks.map((bm, orderIdx) => {
+                    const grad = getBookmarkGradientById(bm.gradientId);
+                    return (
+                      <div
+                        key={bm.id}
+                        className="relative flex items-start justify-between gap-2 overflow-hidden rounded-xl border border-[#d5e4e0] bg-[#f7faf9] p-3 pr-3.5 transition-colors hover:border-[#8db0a7]"
+                      >
+                        <span
+                          aria-hidden="true"
+                          style={{ background: grad.lineGradient }}
+                          className="absolute inset-y-0 right-0 w-1.5"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setShowBookmarks(false);
+                            onOpenBookmark(bm);
+                          }}
+                          className="min-w-0 flex-1 cursor-pointer text-right focus-visible:outline-none"
+                        >
+                          <div className="mb-1 flex flex-wrap items-center gap-1.5 text-xs text-[#4d756e]">
+                            <span className="font-bold text-[#143934] tabular-nums">
+                              {toPersianDigits(orderIdx + 1)}.
+                            </span>
+                            <span className="truncate font-semibold text-[#143934]">
+                              {bm.bookTitle}
+                            </span>
+                          </div>
+                          <p className="line-clamp-2 text-sm font-medium leading-relaxed text-[#143934]">
+                            {bm.excerpt}
+                          </p>
+                          {bm.note && (
+                            <p className="mt-1 truncate text-xs font-semibold text-[#9d174d]">
+                              یادداشت: {bm.note}
+                            </p>
+                          )}
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => onDeleteBookmark(bm.id)}
+                          aria-label="حذف نشانک"
+                          title="حذف نشانک"
+                          className="inline-flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-lg text-[#557e77] transition-colors hover:bg-red-50 hover:text-[#b91c1c]"
+                        >
+                          <Trash2 className="h-4 w-4" aria-hidden="true" />
+                        </button>
+                      </div>
+                    );
+                  })}
                 </div>
               )}
             </div>

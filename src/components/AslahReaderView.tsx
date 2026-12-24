@@ -2,29 +2,39 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import {
   ArrowRight,
   ArrowUpDown,
+  Bookmark,
   Check,
   GripHorizontal,
   History,
   Lock,
+  MapPin,
   Mic,
   MoveHorizontal,
+  NotebookPen,
   Pause,
   Play,
   Trash2,
   Unlock,
   Volume2,
+  X,
 } from 'lucide-react';
 import {
   AslahBookItem,
+  AslahBookmark,
   AslahDwellPosition,
   AslahSettings,
   AslahVoiceNote,
+  getBookmarkGradientById,
   hexToRgba,
+  pickNextBookmarkGradient,
   pickRandomThresholdColor,
 } from '../types/aslah';
 import {
+  DEFAULT_PERSIAN_FONT_STACK,
   PRESET_ARABIC_FONTS,
+  ensureAnsahCustomFontLoaded,
   ensurePresetFontLink,
+  getAnsahCustomFontFamily,
 } from '../utils/customFont';
 import {
   deleteVoiceBlob,
@@ -44,12 +54,28 @@ interface AslahReaderViewProps {
   settings: AslahSettings;
   savedPosition: AslahDwellPosition | null;
   voiceNotes: AslahVoiceNote[];
+  bookmarks: AslahBookmark[];
+  initialBookmarkTarget?: AslahBookmark | null;
   onSettingsChange: (next: AslahSettings) => void;
   onPositionSave: (bookId: string, pos: AslahDwellPosition) => void;
   onAddVoiceNote: (note: AslahVoiceNote) => void;
   onUpdateVoiceNote: (noteId: string, patch: Partial<AslahVoiceNote>) => void;
   onDeleteVoiceNote: (noteId: string) => void;
+  onAddBookmark: (bookmark: AslahBookmark) => void;
+  onDeleteBookmark: (bookmarkId: string) => void;
   onBack: () => void;
+}
+
+interface DraftBookmarkBand {
+  paragraphIndex: number;
+  offsetY: number;
+  fallbackY: number;
+  topOffsetPx: number;
+  bottomOffsetPx: number;
+  bandShiftPx: number;
+  gradientId: string;
+  note: string;
+  showNoteInput: boolean;
 }
 
 interface CameraState {
@@ -90,17 +116,26 @@ export function AslahReaderView({
   settings,
   savedPosition,
   voiceNotes,
+  bookmarks,
+  initialBookmarkTarget = null,
   onSettingsChange,
   onPositionSave,
   onAddVoiceNote,
   onUpdateVoiceNote,
   onDeleteVoiceNote,
+  onAddBookmark,
+  onDeleteBookmark,
   onBack,
 }: AslahReaderViewProps) {
   const isLandscape = orientation === 'landscape';
   const isDarkBg = isDarkHexColor(settings.bgColor);
 
   const [showSettings, setShowSettings] = useState(false);
+  const [showLocMenu, setShowLocMenu] = useState(false);
+  const [draftBookmark, setDraftBookmark] = useState<DraftBookmarkBand | null>(null);
+  const [bookmarkAnchorsY, setBookmarkAnchorsY] = useState<Record<string, number>>({});
+  const [pulsingBookmarkId, setPulsingBookmarkId] = useState<string | null>(null);
+  const [selectedBookmarkId, setSelectedBookmarkId] = useState<string | null>(null);
   const [expandedNoteId, setExpandedNoteId] = useState<string | null>(null);
   const [playingNoteId, setPlayingNoteId] = useState<string | null>(null);
   const [recordingOverlay, setRecordingOverlay] = useState<RecordingOverlay | null>(null);
@@ -125,9 +160,13 @@ export function AslahReaderView({
   const initializedBookRef = useRef<string | null>(null);
   const savedPositionRef = useRef<AslahDwellPosition | null>(savedPosition);
   savedPositionRef.current = savedPosition;
+  const initialBookmarkTargetRef = useRef<AslahBookmark | null>(initialBookmarkTarget);
+  initialBookmarkTargetRef.current = initialBookmarkTarget;
   const userInteractedRef = useRef(false);
   const glideAnimRef = useRef<number | null>(null);
   const lastThresholdColorRef = useRef<string | null>(null);
+  const lastBookmarkGradientIdRef = useRef<string | null>(null);
+  const pulseTimerRef = useRef<number | null>(null);
 
   // Audio playback
   const audioElRef = useRef<HTMLAudioElement | null>(null);
@@ -260,51 +299,86 @@ export function AslahReaderView({
     if (initializedBookRef.current !== book.id) {
       initializedBookRef.current = book.id;
       userInteractedRef.current = false;
-      const saved = savedPositionRef.current;
-      if (saved) {
-        const targetZoom = saved.zoom ? clampZoom(Math.max(0.5, saved.zoom)) : 1;
-        const pEl = paragraphRefs.current[saved.paragraphIndex];
-        if (pEl) {
-          const worldY = pEl.offsetTop + saved.offsetInParagraph;
-          commitCamera({
-            zoom: targetZoom,
-            panX:
-              typeof saved.panX === 'number' && Math.abs(saved.panX - w / 2) < w * 0.45
-                ? saved.panX
-                : w / 2,
-            panY: h * 0.44 - worldY * targetZoom,
-          });
-        } else if (typeof saved.panX === 'number' && typeof saved.panY === 'number') {
-          commitCamera({ panX: saved.panX, panY: saved.panY, zoom: targetZoom });
+      const targetBm = initialBookmarkTargetRef.current;
+      if (targetBm && targetBm.bookId === book.id) {
+        const targetZoom = targetBm.zoom ? clampZoom(Math.max(0.55, targetBm.zoom)) : 1;
+        const pEl = paragraphRefs.current[targetBm.paragraphIndex];
+        const worldY = pEl
+          ? pEl.offsetTop + targetBm.offsetY + targetBm.bandShiftPx
+          : targetBm.fallbackY + targetBm.bandShiftPx;
+        commitCamera({
+          zoom: targetZoom,
+          panX: w / 2,
+          panY: h * 0.44 - worldY * targetZoom,
+        });
+        setPulsingBookmarkId(targetBm.id);
+        if (pulseTimerRef.current !== null) window.clearTimeout(pulseTimerRef.current);
+        pulseTimerRef.current = window.setTimeout(() => {
+          setPulsingBookmarkId(null);
+          pulseTimerRef.current = null;
+        }, 2800);
+      } else {
+        const saved = savedPositionRef.current;
+        if (saved) {
+          const targetZoom = saved.zoom ? clampZoom(Math.max(0.5, saved.zoom)) : 1;
+          const pEl = paragraphRefs.current[saved.paragraphIndex];
+          if (pEl) {
+            const worldY = pEl.offsetTop + saved.offsetInParagraph;
+            commitCamera({
+              zoom: targetZoom,
+              panX:
+                typeof saved.panX === 'number' && Math.abs(saved.panX - w / 2) < w * 0.45
+                  ? saved.panX
+                  : w / 2,
+              panY: h * 0.44 - worldY * targetZoom,
+            });
+          } else if (typeof saved.panX === 'number' && typeof saved.panY === 'number') {
+            commitCamera({ panX: saved.panX, panY: saved.panY, zoom: targetZoom });
+          } else {
+            commitCamera({
+              panX: w / 2,
+              panY: h * 0.44 - saved.scrollTop * targetZoom,
+              zoom: targetZoom,
+            });
+          }
         } else {
           commitCamera({
             panX: w / 2,
-            panY: h * 0.44 - saved.scrollTop * targetZoom,
-            zoom: targetZoom,
+            panY: 68,
+            zoom: 1,
           });
         }
-      } else {
-        commitCamera({
-          panX: w / 2,
-          panY: 68,
-          zoom: 1,
-        });
       }
     }
   }, [book.id, commitCamera, orientation]);
 
-  // پس از محاسبه ارتفاع نهایی پاراگراف‌ها/فونت، اگر کاربر هنوز صفحه را حرکت نداده، دقیقاً روی آخرین نقطه می‌نشیند
+  // پس از محاسبه ارتفاع نهایی پاراگراف‌ها/فونت، اگر کاربر هنوز صفحه را حرکت نداده، دقیقاً روی نشانک هدف یا آخرین نقطه می‌نشیند
   useEffect(() => {
-    const saved = savedPositionRef.current;
-    if (!saved || userInteractedRef.current) return;
+    if (userInteractedRef.current) return;
     const vp = viewportRef.current;
     if (!vp) return;
+    const targetBm = initialBookmarkTargetRef.current;
+    const saved = savedPositionRef.current;
+    if (!(targetBm && targetBm.bookId === book.id) && !saved) return;
     const raf = window.requestAnimationFrame(() => {
       if (userInteractedRef.current) return;
-      const pEl = paragraphRefs.current[saved.paragraphIndex];
-      if (!pEl) return;
       const w = vp.clientWidth || 390;
       const h = vp.clientHeight || 844;
+      if (targetBm && targetBm.bookId === book.id) {
+        const pEl = paragraphRefs.current[targetBm.paragraphIndex];
+        if (!pEl) return;
+        const targetZoom = targetBm.zoom ? clampZoom(Math.max(0.55, targetBm.zoom)) : 1;
+        const worldY = pEl.offsetTop + targetBm.offsetY + targetBm.bandShiftPx;
+        commitCamera({
+          zoom: targetZoom,
+          panX: w / 2,
+          panY: h * 0.44 - worldY * targetZoom,
+        });
+        return;
+      }
+      if (!saved) return;
+      const pEl = paragraphRefs.current[saved.paragraphIndex];
+      if (!pEl) return;
       const targetZoom = saved.zoom ? clampZoom(Math.max(0.5, saved.zoom)) : 1;
       const worldY = pEl.offsetTop + saved.offsetInParagraph;
       commitCamera({
@@ -330,12 +404,16 @@ export function AslahReaderView({
     return () => ro.disconnect();
   }, []);
 
-  // بارگذاری فونت اختصاصی اصلح
+  // بارگذاری فونت اختصاصی اصلح (و فونت‌های مشترک با انسه)
   useEffect(() => {
     let active = true;
     if (settings.fontId === 'custom') {
       void restoreAslahCustomFont().then((ok) => {
         if (ok && active) setFontReadyTick((t) => t + 1);
+      });
+    } else if (settings.fontId === 'ansah-custom') {
+      void ensureAnsahCustomFontLoaded().then((name) => {
+        if (name && active) setFontReadyTick((t) => t + 1);
       });
     } else {
       const preset = PRESET_ARABIC_FONTS.find((f) => f.id === settings.fontId);
@@ -361,6 +439,9 @@ export function AslahReaderView({
     if (settings.fontId === 'custom') {
       return `"${getAslahCustomFontFamily()}", "Amiri", "Noto Naskh Arabic", serif`;
     }
+    if (settings.fontId === 'ansah-custom') {
+      return `"${getAnsahCustomFontFamily()}", "Noto Naskh Arabic", serif`;
+    }
     const preset = PRESET_ARABIC_FONTS.find((f) => f.id === settings.fontId);
     if (preset) {
       return `"${preset.family}", "Noto Naskh Arabic", serif`;
@@ -369,19 +450,22 @@ export function AslahReaderView({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [settings.fontId, fontReadyTick]);
 
-  // بازمحاسبه مکان عمودی آیکون‌های صوت در دنیای بی‌نهایت
+  // بازمحاسبه مکان عمودی آیکون‌های صوت و نشانک‌های گرادیانی در دنیای بی‌نهایت
   const recomputeNoteAnchors = useCallback(() => {
-    const next: Record<string, number> = {};
+    const nextNotes: Record<string, number> = {};
     for (const note of voiceNotes) {
       const pEl = paragraphRefs.current[note.paragraphIndex];
-      if (pEl) {
-        next[note.id] = pEl.offsetTop + note.offsetY;
-      } else {
-        next[note.id] = note.fallbackY;
-      }
+      nextNotes[note.id] = pEl ? pEl.offsetTop + note.offsetY : note.fallbackY;
     }
-    setNoteAnchorsY(next);
-  }, [voiceNotes]);
+    setNoteAnchorsY(nextNotes);
+
+    const nextBms: Record<string, number> = {};
+    for (const bm of bookmarks) {
+      const pEl = paragraphRefs.current[bm.paragraphIndex];
+      nextBms[bm.id] = pEl ? pEl.offsetTop + bm.offsetY : bm.fallbackY;
+    }
+    setBookmarkAnchorsY(nextBms);
+  }, [voiceNotes, bookmarks]);
 
   useEffect(() => {
     const raf = window.requestAnimationFrame(recomputeNoteAnchors);
@@ -416,6 +500,7 @@ export function AslahReaderView({
       if (dwellTimerRef.current !== null) window.clearTimeout(dwellTimerRef.current);
       if (holdTimerRef.current !== null) window.clearTimeout(holdTimerRef.current);
       if (micNoticeTimerRef.current !== null) window.clearTimeout(micNoticeTimerRef.current);
+      if (pulseTimerRef.current !== null) window.clearTimeout(pulseTimerRef.current);
       if (audioElRef.current) {
         audioElRef.current.pause();
         audioElRef.current = null;
@@ -1112,6 +1197,152 @@ export function AslahReaderView({
     window.addEventListener('pointercancel', onUp);
   };
 
+  // باز کردن تراز گرادیانی برای ثبت نشانک جدید در دفتر یادداشت اصلح
+  const handleOpenDraftBookmark = () => {
+    setShowLocMenu(false);
+    const vp = viewportRef.current;
+    if (!vp) return;
+    const cam = cameraRef.current;
+    const centerWorldY = (vp.clientHeight * 0.44 - cam.panY) / Math.max(0.05, cam.zoom);
+    const { paragraphIndex, offsetY } = resolveParagraphAnchor(centerWorldY);
+    const grad = pickNextBookmarkGradient(
+      lastBookmarkGradientIdRef.current ??
+        (bookmarks.length > 0 ? bookmarks[bookmarks.length - 1].gradientId : null)
+    );
+    lastBookmarkGradientIdRef.current = grad.id;
+    setDraftBookmark({
+      paragraphIndex,
+      offsetY,
+      fallbackY: centerWorldY,
+      topOffsetPx: -48,
+      bottomOffsetPx: 48,
+      bandShiftPx: 0,
+      gradientId: grad.id,
+      note: '',
+      showNoteInput: false,
+    });
+  };
+
+  const startDraftBookmarkDrag = (
+    e: React.PointerEvent<HTMLElement>,
+    part: 'top' | 'bottom' | 'band'
+  ) => {
+    if (!draftBookmark) return;
+    e.stopPropagation();
+    e.preventDefault();
+    cancelHoldTimer();
+    cancelGlide();
+    userInteractedRef.current = true;
+    panDragRef.current = null;
+    mouseDownRef.current = null;
+
+    const captureTarget = e.currentTarget;
+    const pointerId = e.pointerId;
+    try {
+      captureTarget.setPointerCapture?.(pointerId);
+    } catch {
+      // Ignore
+    }
+
+    let lastX = e.clientX;
+    let lastY = e.clientY;
+    let curTop = draftBookmark.topOffsetPx;
+    let curBottom = draftBookmark.bottomOffsetPx;
+    let curShift = draftBookmark.bandShiftPx;
+
+    const onMove = (ev: PointerEvent) => {
+      const screenDy = isCssRotated ? -(ev.clientX - lastX) : ev.clientY - lastY;
+      lastX = ev.clientX;
+      lastY = ev.clientY;
+      const worldDy = screenDy / Math.max(0.05, cameraRef.current.zoom);
+      if (Math.abs(worldDy) < 0.01) return;
+
+      if (part === 'top') {
+        curTop = Math.min(curBottom - 20, curTop + worldDy);
+        setDraftBookmark((prev) =>
+          prev ? { ...prev, topOffsetPx: Math.round(curTop) } : null
+        );
+      } else if (part === 'bottom') {
+        curBottom = Math.max(curTop + 20, curBottom + worldDy);
+        setDraftBookmark((prev) =>
+          prev ? { ...prev, bottomOffsetPx: Math.round(curBottom) } : null
+        );
+      } else {
+        curShift = curShift + worldDy;
+        setDraftBookmark((prev) =>
+          prev ? { ...prev, bandShiftPx: Math.round(curShift) } : null
+        );
+      }
+    };
+
+    const onUp = () => {
+      try {
+        captureTarget.releasePointerCapture?.(pointerId);
+      } catch {
+        // Ignore
+      }
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+    };
+
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
+  };
+
+  const handleConfirmSaveBookmark = () => {
+    if (!draftBookmark) return;
+    const pEl = paragraphRefs.current[draftBookmark.paragraphIndex];
+    const baseAnchorY = pEl ? pEl.offsetTop + draftBookmark.offsetY : draftBookmark.fallbackY;
+    const centerWorldY = baseAnchorY + draftBookmark.bandShiftPx;
+    const bandTop = centerWorldY + draftBookmark.topOffsetPx;
+    const bandBottom = centerWorldY + draftBookmark.bottomOffsetPx;
+
+    // استخراج خودکار متن داخل محدوده تراز برای نمایش در نشانک‌ها
+    const covered: string[] = [];
+    for (let i = 0; i < paragraphRefs.current.length; i++) {
+      const el = paragraphRefs.current[i];
+      if (!el) continue;
+      const top = el.offsetTop;
+      const bottom = top + el.offsetHeight;
+      if (bottom >= bandTop && top <= bandBottom && paragraphs[i]) {
+        covered.push(paragraphs[i]);
+      }
+    }
+    const rawExcerpt =
+      covered.join(' ').replace(/\s+/g, ' ').trim() ||
+      paragraphs[draftBookmark.paragraphIndex] ||
+      book.title;
+    const excerpt =
+      rawExcerpt.length > 140 ? `${rawExcerpt.slice(0, 140)}…` : rawExcerpt;
+
+    const anchor = resolveParagraphAnchor(centerWorldY);
+    const cam = cameraRef.current;
+    const newBookmark: AslahBookmark = {
+      id: `bm_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+      bookId: book.id,
+      bookTitle: book.title,
+      paragraphIndex: anchor.paragraphIndex,
+      offsetY: anchor.offsetY,
+      fallbackY: centerWorldY,
+      topOffsetPx: draftBookmark.topOffsetPx,
+      bottomOffsetPx: draftBookmark.bottomOffsetPx,
+      bandShiftPx: 0,
+      gradientId: draftBookmark.gradientId,
+      excerpt,
+      ...(draftBookmark.note.trim() ? { note: draftBookmark.note.trim() } : {}),
+      panX: Math.round(cam.panX),
+      panY: Math.round(cam.panY),
+      zoom: Number(cam.zoom.toFixed(4)),
+      createdAt: Date.now(),
+    };
+
+    onAddBookmark(newBookmark);
+    setDraftBookmark(null);
+    showTempNotice('در نشانک‌های اصلح ذخیره شد.');
+  };
+
   const handleAudioIconTap = (note: AslahVoiceNote, e: React.MouseEvent) => {
     e.stopPropagation();
     if (settings.playbackVisibility === 'visible') return;
@@ -1204,24 +1435,81 @@ export function AslahReaderView({
         </button>
       </div>
 
-      <button
-        type="button"
+      {/* دکمه دایره‌ای ترکیبی مکان و دفتر یادداشت (بالا چپ) */}
+      <div
         data-aslah-control="true"
-        disabled={!savedPosition}
-        onClick={handleJumpToLastPosition}
-        aria-label="رفتن به آخرین نقطه مطالعه"
-        title={
-          savedPosition
-            ? 'پرش به آخرین نقطه (بیش از ۲ ثانیه توقف)'
-            : 'هنوز نقطه‌ای ثبت نشده است'
-        }
-        className={`absolute top-2.5 left-2.5 z-30 inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full backdrop-blur-[2px] transition-colors disabled:cursor-default disabled:opacity-25 ${subtleBtnClass}`}
+        className="absolute top-2.5 left-2.5 z-30"
       >
-        <History className="h-4 w-4" aria-hidden="true" />
-      </button>
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            setShowLocMenu((prev) => !prev);
+          }}
+          aria-expanded={showLocMenu}
+          aria-label="موقعیت و دفتر یادداشت"
+          title="پرش به موقعیت یا ثبت نشانک"
+          className={`inline-flex h-9 w-14 cursor-pointer items-center justify-center gap-1 rounded-full border shadow-sm backdrop-blur-[3px] transition-colors ${
+            showLocMenu
+              ? isDarkBg
+                ? 'border-white/50 bg-white/95 text-[#143934]'
+                : 'border-[#163d38]/40 bg-[#163d38] text-white'
+              : isDarkBg
+                ? 'border-white/25 bg-black/30 text-white/85 hover:bg-black/50'
+                : 'border-[#143934]/15 bg-white/80 text-[#143934] hover:bg-white'
+          }`}
+        >
+          <MapPin className="h-3.5 w-3.5" aria-hidden="true" />
+          <NotebookPen className="h-3.5 w-3.5" aria-hidden="true" />
+        </button>
+
+        {showLocMenu && (
+          <div
+            dir="rtl"
+            style={{ fontFamily: DEFAULT_PERSIAN_FONT_STACK }}
+            onClick={(e) => e.stopPropagation()}
+            className="mt-1.5 min-w-[196px] overflow-hidden rounded-2xl border border-[#b9cec8] bg-white/98 p-1.5 text-right text-[#143934] shadow-xl backdrop-blur-md"
+          >
+            <button
+              type="button"
+              disabled={!savedPosition}
+              onClick={() => {
+                setShowLocMenu(false);
+                handleJumpToLastPosition();
+              }}
+              className="flex w-full cursor-pointer items-center gap-2.5 rounded-xl px-3 py-2.5 text-sm font-semibold text-[#143934] transition-colors hover:bg-[#edf5f3] disabled:cursor-default disabled:opacity-40"
+            >
+              <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#e3efec] text-[#163d38]">
+                <History className="h-4 w-4" aria-hidden="true" />
+              </span>
+              <span>رفتن به آخرین موقعیت</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleOpenDraftBookmark}
+              className="mt-0.5 flex w-full cursor-pointer items-center gap-2.5 rounded-xl px-3 py-2.5 text-sm font-semibold text-[#143934] transition-colors hover:bg-[#fdf2f8]"
+            >
+              <span
+                style={{
+                  background:
+                    'linear-gradient(135deg, #f97316 0%, #ec4899 50%, #8b5cf6 100%)',
+                }}
+                className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-white shadow-xs"
+              >
+                <NotebookPen className="h-4 w-4" aria-hidden="true" />
+              </span>
+              <span>دفتر یادداشت (نشانک)</span>
+            </button>
+          </div>
+        )}
+      </div>
 
       {micNotice && (
-        <div className="pointer-events-none absolute top-12 left-1/2 z-40 -translate-x-1/2 whitespace-nowrap rounded-full bg-black/75 px-3.5 py-1 text-xs font-medium text-white shadow-md">
+        <div
+          style={{ fontFamily: DEFAULT_PERSIAN_FONT_STACK }}
+          className="pointer-events-none absolute top-13 left-1/2 z-40 -translate-x-1/2 whitespace-nowrap rounded-full bg-black/75 px-3.5 py-1 text-xs font-medium text-white shadow-md"
+        >
           {micNotice}
         </div>
       )}
@@ -1231,6 +1519,12 @@ export function AslahReaderView({
         ref={viewportRef}
         onClick={(e) => {
           const target = e.target as HTMLElement | null;
+          if (showLocMenu && target && !target.closest('[data-aslah-control="true"]')) {
+            setShowLocMenu(false);
+          }
+          if (selectedBookmarkId && target && !target.closest('[data-aslah-control="true"]')) {
+            setSelectedBookmarkId(null);
+          }
           if (
             expandedNoteId &&
             settings.playbackVisibility === 'hidden' &&
@@ -1306,6 +1600,262 @@ export function AslahReaderView({
                 </div>
               </div>
             )}
+
+            {/* نشانک‌های گرادیانی ذخیره‌شده دفتر یادداشت روی متن */}
+            {bookmarks.map((bm) => {
+              const anchorY = bookmarkAnchorsY[bm.id] ?? bm.fallbackY;
+              const centerY = anchorY + bm.bandShiftPx;
+              const topY = centerY + bm.topOffsetPx;
+              const bottomY = centerY + bm.bottomOffsetPx;
+              const bandHeight = Math.max(16, bottomY - topY);
+              const grad = getBookmarkGradientById(bm.gradientId);
+              const isPulsing = pulsingBookmarkId === bm.id;
+              const isSelected = selectedBookmarkId === bm.id;
+
+              return (
+                <div
+                  key={bm.id}
+                  data-aslah-control="true"
+                  style={{
+                    top: topY,
+                    height: bandHeight,
+                    width: `${paperWidthPx}px`,
+                    left: '50%',
+                    transform: 'translateX(-50%)',
+                  }}
+                  className={`pointer-events-none absolute z-[8] rounded-md transition-all duration-300 ${
+                    isPulsing ? 'ring-4 ring-pink-400/70' : ''
+                  }`}
+                >
+                  <div
+                    style={{ background: grad.fillGradient }}
+                    className={`absolute inset-0 rounded-md ${isPulsing ? 'animate-pulse' : ''}`}
+                  />
+                  <div
+                    style={{ background: grad.lineGradient, height: 3 }}
+                    className="absolute inset-x-0 top-0 rounded-full"
+                  />
+                  <div
+                    style={{ background: grad.lineGradient, height: 3 }}
+                    className="absolute inset-x-0 bottom-0 rounded-full"
+                  />
+
+                  {/* نشانگر ظریف نشانک برای نمایش یادداشت یا حذف */}
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setSelectedBookmarkId((cur) => (cur === bm.id ? null : bm.id));
+                    }}
+                    aria-label="جزئیات نشانک"
+                    title={bm.note || 'نشانک دفتر یادداشت'}
+                    style={{
+                      background: grad.lineGradient,
+                      right: '-34px',
+                    }}
+                    className="pointer-events-auto absolute top-0 inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-full text-white shadow-md ring-2 ring-white/90"
+                  >
+                    <Bookmark className="h-3.5 w-3.5 fill-white" aria-hidden="true" />
+                  </button>
+
+                  {isSelected && (
+                    <div
+                      dir="rtl"
+                      style={{ fontFamily: DEFAULT_PERSIAN_FONT_STACK }}
+                      onClick={(e) => e.stopPropagation()}
+                      className="pointer-events-auto absolute -top-12 right-0 z-30 flex items-center gap-2 rounded-full bg-white/95 px-3 py-1.5 text-xs text-[#143934] shadow-lg ring-1 ring-black/15"
+                    >
+                      <span className="max-w-[200px] truncate font-medium">
+                        {bm.note || 'نشانک ذخیره‌شده'}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onDeleteBookmark(bm.id);
+                          setSelectedBookmarkId(null);
+                        }}
+                        aria-label="حذف نشانک"
+                        className="inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-full text-[#b91c1c] hover:bg-red-50"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                      </button>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+
+            {/* تراز گرادیانی فعال برای ایجاد نشانک جدید (دفتر یادداشت) */}
+            {draftBookmark && (() => {
+              const pEl = paragraphRefs.current[draftBookmark.paragraphIndex];
+              const anchorY = pEl
+                ? pEl.offsetTop + draftBookmark.offsetY
+                : draftBookmark.fallbackY;
+              const centerY = anchorY + draftBookmark.bandShiftPx;
+              const topY = centerY + draftBookmark.topOffsetPx;
+              const bottomY = centerY + draftBookmark.bottomOffsetPx;
+              const bandHeight = Math.max(20, bottomY - topY);
+              const grad = getBookmarkGradientById(draftBookmark.gradientId);
+
+              return (
+                <div
+                  data-aslah-control="true"
+                  style={{
+                    top: topY,
+                    height: bandHeight,
+                    width: `${paperWidthPx}px`,
+                    left: '50%',
+                    transform: 'translateX(-50%)',
+                  }}
+                  className="pointer-events-auto absolute z-30 rounded-md"
+                >
+                  <div
+                    style={{ background: grad.fillGradient }}
+                    className="absolute inset-0 rounded-md"
+                  />
+
+                  {/* خط بالای گرادیانی */}
+                  <div
+                    style={{ background: grad.lineGradient, height: 3.5 }}
+                    className="absolute inset-x-0 top-0 rounded-full"
+                  />
+                  <div
+                    onPointerDown={(e) => startDraftBookmarkDrag(e, 'top')}
+                    style={{
+                      top: -Math.round(lineHitHalfPx * 1.4),
+                      height: Math.round(lineHitHalfPx * 2.0),
+                    }}
+                    className="absolute inset-x-0 z-20 touch-none cursor-ns-resize"
+                  >
+                    <span
+                      style={{
+                        background: grad.lineGradient,
+                        top: Math.round(lineHitHalfPx * 1.4),
+                      }}
+                      className="absolute left-1/2 h-3 w-18 -translate-x-1/2 -translate-y-1/2 rounded-full shadow-md ring-2 ring-white"
+                    />
+                  </div>
+
+                  {/* خط پایین گرادیانی */}
+                  <div
+                    style={{ background: grad.lineGradient, height: 3.5 }}
+                    className="absolute inset-x-0 bottom-0 rounded-full"
+                  />
+                  <div
+                    onPointerDown={(e) => startDraftBookmarkDrag(e, 'bottom')}
+                    style={{
+                      bottom: -Math.round(lineHitHalfPx * 1.4),
+                      height: Math.round(lineHitHalfPx * 2.0),
+                    }}
+                    className="absolute inset-x-0 z-20 touch-none cursor-ns-resize"
+                  >
+                    <span
+                      style={{
+                        background: grad.lineGradient,
+                        bottom: Math.round(lineHitHalfPx * 1.4),
+                      }}
+                      className="absolute left-1/2 h-3 w-18 -translate-x-1/2 translate-y-1/2 rounded-full shadow-md ring-2 ring-white"
+                    />
+                  </div>
+
+                  {/* بالا: فقط دکمه نقل‌مکان */}
+                  <div className="absolute -top-14 left-1/2 z-30 flex -translate-x-1/2 items-center rounded-full bg-white/95 p-1 shadow-lg ring-1 ring-black/15">
+                    <button
+                      type="button"
+                      onPointerDown={(e) => startDraftBookmarkDrag(e, 'band')}
+                      aria-label="جابه‌جایی تراز نشانک"
+                      title="برای جابه‌جایی کل تراز بکشید"
+                      className="inline-flex h-9 w-9 touch-none cursor-grab items-center justify-center rounded-full bg-[#fdf2f8] text-[#9d174d] active:cursor-grabbing"
+                    >
+                      <GripHorizontal className="h-5 w-5" aria-hidden="true" />
+                    </button>
+                  </div>
+
+                  {/* پایین: نقل‌مکان + یادداشت اختیاری + تایید و ذخیره + انصراف */}
+                  <div
+                    dir="rtl"
+                    style={{ fontFamily: DEFAULT_PERSIAN_FONT_STACK }}
+                    className="absolute -bottom-16 left-1/2 z-30 flex -translate-x-1/2 flex-col items-center gap-1.5"
+                  >
+                    {draftBookmark.showNoteInput && (
+                      <input
+                        type="text"
+                        autoFocus
+                        maxLength={80}
+                        value={draftBookmark.note}
+                        onChange={(e) =>
+                          setDraftBookmark((prev) =>
+                            prev ? { ...prev, note: e.target.value } : null
+                          )
+                        }
+                        onClick={(e) => e.stopPropagation()}
+                        placeholder="یادداشت کوتاه (اختیاری)..."
+                        className="h-8 w-56 rounded-full border border-pink-300 bg-white px-3 text-xs text-[#143934] shadow-md focus:border-purple-500 focus:outline-none"
+                      />
+                    )}
+                    <div className="flex items-center gap-2 rounded-full bg-white/95 px-2.5 py-1 shadow-lg ring-1 ring-black/15">
+                      <button
+                        type="button"
+                        onPointerDown={(e) => startDraftBookmarkDrag(e, 'band')}
+                        aria-label="جابه‌جایی تراز نشانک"
+                        title="برای جابه‌جایی کل تراز بکشید"
+                        className="inline-flex h-9 w-9 touch-none cursor-grab items-center justify-center rounded-full bg-[#fdf2f8] text-[#9d174d] active:cursor-grabbing"
+                      >
+                        <GripHorizontal className="h-5 w-5" aria-hidden="true" />
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setDraftBookmark((prev) =>
+                            prev
+                              ? { ...prev, showNoteInput: !prev.showNoteInput }
+                              : null
+                          );
+                        }}
+                        aria-label="نوشتن یادداشت"
+                        title="افزودن یادداشت"
+                        className={`inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-full transition-colors ${
+                          draftBookmark.showNoteInput || draftBookmark.note.trim()
+                            ? 'bg-pink-100 text-[#9d174d]'
+                            : 'bg-[#f3f4f6] text-[#374151] hover:bg-pink-50'
+                        }`}
+                      >
+                        <NotebookPen className="h-4.5 w-4.5" aria-hidden="true" />
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleConfirmSaveBookmark();
+                        }}
+                        aria-label="ذخیره نشانک"
+                        title="ثبت در نشانک‌های اصلح"
+                        style={{ background: grad.lineGradient }}
+                        className="inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-full text-white shadow-sm hover:brightness-105"
+                      >
+                        <Check className="h-5 w-5 stroke-[2.5]" aria-hidden="true" />
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setDraftBookmark(null);
+                        }}
+                        aria-label="انصراف"
+                        title="لغو"
+                        className="inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-full bg-[#fee2e2] text-[#b91c1c] hover:bg-[#fecaca]"
+                      >
+                        <X className="h-4.5 w-4.5" aria-hidden="true" />
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              );
+            })()}
 
             {/* صوت‌های ذخیره‌شده و خطوط آستانه همراه با متن روی بوم بی‌نهایت */}
             {voiceNotes.map((note) => {
@@ -1402,7 +1952,8 @@ export function AslahReaderView({
 
                       {isUnlocked && (
                         <>
-                          <div className="absolute -top-14 left-1/2 z-30 flex -translate-x-1/2 items-center gap-2 rounded-full bg-white/95 px-2.5 py-1 shadow-lg ring-1 ring-black/15">
+                          {/* بالا: فقط دکمه نقل‌مکان */}
+                          <div className="absolute -top-14 left-1/2 z-30 flex -translate-x-1/2 items-center rounded-full bg-white/95 p-1 shadow-lg ring-1 ring-black/15">
                             <button
                               type="button"
                               onPointerDown={(e) => startThresholdDrag(e, note, 'band')}
@@ -1412,23 +1963,9 @@ export function AslahReaderView({
                             >
                               <GripHorizontal className="h-5 w-5" aria-hidden="true" />
                             </button>
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                onUpdateVoiceNote(note.id, {
-                                  isLocked: true,
-                                  hasThreshold: true,
-                                });
-                              }}
-                              aria-label="تایید و قفل تراز"
-                              title="تایید ترازبندی"
-                              className="inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-full bg-[#15803d] text-white shadow-sm hover:bg-[#166534]"
-                            >
-                              <Check className="h-5 w-5 stroke-[2.5]" aria-hidden="true" />
-                            </button>
                           </div>
 
+                          {/* پایین: دکمه نقل‌مکان + تیک تایید و قفل */}
                           <div className="absolute -bottom-14 left-1/2 z-30 flex -translate-x-1/2 items-center gap-2 rounded-full bg-white/95 px-2.5 py-1 shadow-lg ring-1 ring-black/15">
                             <button
                               type="button"

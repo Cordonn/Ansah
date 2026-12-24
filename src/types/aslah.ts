@@ -344,6 +344,7 @@ export function loadAslahGitHubConfig(): GitHubConfig {
 
 export interface AslahPreset {
   id: string;
+  slotIndex?: number;
   name: string;
   settings: AslahSettings;
   createdAt: number;
@@ -352,35 +353,180 @@ export interface AslahPreset {
 export const ASLAH_PRESETS_KEY = 'aslah_saved_presets_v1';
 export const MAX_ASLAH_PRESETS = 5;
 
-export function loadAslahPresets(): AslahPreset[] {
+export function loadAslahPresetSlots(): (AslahPreset | null)[] {
+  const slots: (AslahPreset | null)[] = Array(MAX_ASLAH_PRESETS).fill(null);
   try {
     const raw = window.localStorage.getItem(ASLAH_PRESETS_KEY);
+    if (!raw) return slots;
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return slots;
+    // اگر قبلاً به‌صورت آرایه ۵خانه‌ای با null ذخیره شده باشد یا لیست ساده قدیمی باشد
+    let nextFree = 0;
+    for (let i = 0; i < parsed.length; i++) {
+      const p = parsed[i] as Partial<AslahPreset> | null;
+      if (
+        p &&
+        typeof p === 'object' &&
+        typeof p.id === 'string' &&
+        typeof p.name === 'string' &&
+        p.name.trim().length > 0 &&
+        p.settings &&
+        typeof p.settings === 'object'
+      ) {
+        const requestedSlot =
+          typeof p.slotIndex === 'number' &&
+          p.slotIndex >= 0 &&
+          p.slotIndex < MAX_ASLAH_PRESETS
+            ? p.slotIndex
+            : i < MAX_ASLAH_PRESETS
+              ? i
+              : -1;
+        if (requestedSlot >= 0 && slots[requestedSlot] === null) {
+          slots[requestedSlot] = {
+            id: p.id,
+            slotIndex: requestedSlot,
+            name: p.name,
+            settings: { ...DEFAULT_ASLAH_SETTINGS, ...p.settings },
+            createdAt: typeof p.createdAt === 'number' ? p.createdAt : Date.now(),
+          };
+        } else {
+          while (nextFree < MAX_ASLAH_PRESETS && slots[nextFree] !== null) {
+            nextFree++;
+          }
+          if (nextFree < MAX_ASLAH_PRESETS) {
+            slots[nextFree] = {
+              id: p.id,
+              slotIndex: nextFree,
+              name: p.name,
+              settings: { ...DEFAULT_ASLAH_SETTINGS, ...p.settings },
+              createdAt: typeof p.createdAt === 'number' ? p.createdAt : Date.now(),
+            };
+          }
+        }
+      }
+    }
+    return slots;
+  } catch {
+    return slots;
+  }
+}
+
+export function saveAslahPresetSlots(slots: (AslahPreset | null)[]): void {
+  try {
+    const normalized = Array.from({ length: MAX_ASLAH_PRESETS }, (_, idx) => {
+      const item = slots[idx];
+      return item ? { ...item, slotIndex: idx } : null;
+    });
+    window.localStorage.setItem(ASLAH_PRESETS_KEY, JSON.stringify(normalized));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+export interface AslahBookmarkGradient {
+  id: string;
+  lineGradient: string;
+  fillGradient: string;
+  accentFrom: string;
+  accentTo: string;
+}
+
+export const ASLAH_BOOKMARK_GRADIENTS: AslahBookmarkGradient[] = [
+  {
+    id: 'sunset',
+    lineGradient: 'linear-gradient(90deg, #f97316 0%, #ec4899 50%, #8b5cf6 100%)',
+    fillGradient: 'linear-gradient(135deg, rgba(249,115,22,0.16) 0%, rgba(236,72,153,0.14) 50%, rgba(139,92,246,0.16) 100%)',
+    accentFrom: '#f97316',
+    accentTo: '#8b5cf6',
+  },
+  {
+    id: 'aurora',
+    lineGradient: 'linear-gradient(90deg, #06b6d4 0%, #10b981 50%, #84cc16 100%)',
+    fillGradient: 'linear-gradient(135deg, rgba(6,182,212,0.16) 0%, rgba(16,185,129,0.14) 50%, rgba(132,204,22,0.16) 100%)',
+    accentFrom: '#06b6d4',
+    accentTo: '#84cc16',
+  },
+  {
+    id: 'ocean',
+    lineGradient: 'linear-gradient(90deg, #3b82f6 0%, #6366f1 50%, #a855f7 100%)',
+    fillGradient: 'linear-gradient(135deg, rgba(59,130,246,0.16) 0%, rgba(99,102,241,0.14) 50%, rgba(168,85,247,0.16) 100%)',
+    accentFrom: '#3b82f6',
+    accentTo: '#a855f7',
+  },
+  {
+    id: 'gold-rose',
+    lineGradient: 'linear-gradient(90deg, #eab308 0%, #f59e0b 50%, #f43f5e 100%)',
+    fillGradient: 'linear-gradient(135deg, rgba(234,179,8,0.18) 0%, rgba(245,158,11,0.14) 50%, rgba(244,63,94,0.15) 100%)',
+    accentFrom: '#eab308',
+    accentTo: '#f43f5e',
+  },
+  {
+    id: 'emerald-indigo',
+    lineGradient: 'linear-gradient(90deg, #14b8a6 0%, #0ea5e9 50%, #6366f1 100%)',
+    fillGradient: 'linear-gradient(135deg, rgba(20,184,166,0.16) 0%, rgba(14,165,233,0.14) 50%, rgba(99,102,241,0.16) 100%)',
+    accentFrom: '#14b8a6',
+    accentTo: '#6366f1',
+  },
+];
+
+export function getBookmarkGradientById(id: string): AslahBookmarkGradient {
+  return (
+    ASLAH_BOOKMARK_GRADIENTS.find((g) => g.id === id) ??
+    ASLAH_BOOKMARK_GRADIENTS[0]
+  );
+}
+
+export function pickNextBookmarkGradient(prevId?: string | null): AslahBookmarkGradient {
+  const candidates = prevId
+    ? ASLAH_BOOKMARK_GRADIENTS.filter((g) => g.id !== prevId)
+    : ASLAH_BOOKMARK_GRADIENTS;
+  const pool = candidates.length > 0 ? candidates : ASLAH_BOOKMARK_GRADIENTS;
+  return pool[Math.floor(Math.random() * pool.length)];
+}
+
+export interface AslahBookmark {
+  id: string;
+  bookId: string;
+  bookTitle: string;
+  paragraphIndex: number;
+  offsetY: number;
+  fallbackY: number;
+  topOffsetPx: number;
+  bottomOffsetPx: number;
+  bandShiftPx: number;
+  gradientId: string;
+  excerpt: string;
+  note?: string;
+  panX?: number;
+  panY?: number;
+  zoom?: number;
+  createdAt: number;
+}
+
+export const ASLAH_BOOKMARKS_KEY = 'aslah_bookmarks_v1';
+
+export function loadAslahBookmarks(): AslahBookmark[] {
+  try {
+    const raw = window.localStorage.getItem(ASLAH_BOOKMARKS_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
-    return parsed
-      .filter(
-        (p): p is AslahPreset =>
-          Boolean(p) &&
-          typeof p === 'object' &&
-          typeof p.id === 'string' &&
-          typeof p.name === 'string' &&
-          p.name.trim().length > 0 &&
-          Boolean(p.settings) &&
-          typeof p.settings === 'object'
-      )
-      .slice(0, MAX_ASLAH_PRESETS);
+    return parsed.filter(
+      (b): b is AslahBookmark =>
+        Boolean(b) &&
+        typeof b === 'object' &&
+        typeof b.id === 'string' &&
+        typeof b.bookId === 'string' &&
+        typeof b.paragraphIndex === 'number'
+    );
   } catch {
     return [];
   }
 }
 
-export function saveAslahPresets(presets: AslahPreset[]): void {
+export function saveAslahBookmarks(bookmarks: AslahBookmark[]): void {
   try {
-    window.localStorage.setItem(
-      ASLAH_PRESETS_KEY,
-      JSON.stringify(presets.slice(0, MAX_ASLAH_PRESETS))
-    );
+    window.localStorage.setItem(ASLAH_BOOKMARKS_KEY, JSON.stringify(bookmarks));
   } catch {
     // Ignore storage quota errors
   }

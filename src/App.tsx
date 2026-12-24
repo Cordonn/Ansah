@@ -26,15 +26,18 @@ import {
 } from './utils/githubTopics';
 import {
   AslahBookItem,
+  AslahBookmark,
   AslahDwellPosition,
   AslahSettings,
   AslahVoiceNote,
   GitHubBookFile,
+  loadAslahBookmarks,
   loadAslahBooks,
   loadAslahGitHubConfig,
   loadAslahPositions,
   loadAslahSettings,
   loadAslahVoiceNotes,
+  saveAslahBookmarks,
   saveAslahBooks,
   saveAslahGitHubConfig,
   saveAslahPositions,
@@ -302,7 +305,9 @@ export default function App() {
     loadLastHomeSection()
   );
   const [activeBook, setActiveBook] = useState<AslahBookItem | null>(null);
+  const [targetAslahBookmark, setTargetAslahBookmark] = useState<AslahBookmark | null>(null);
   const [aslahBooks, setAslahBooks] = useState<AslahBookItem[]>(() => loadAslahBooks());
+  const [aslahBookmarks, setAslahBookmarks] = useState<AslahBookmark[]>(() => loadAslahBookmarks());
   const [aslahPositions, setAslahPositions] = useState<Record<string, AslahDwellPosition>>(
     () => loadAslahPositions()
   );
@@ -346,6 +351,10 @@ export default function App() {
   useEffect(() => {
     saveAslahVoiceNotes(aslahVoiceNotes);
   }, [aslahVoiceNotes]);
+
+  useEffect(() => {
+    saveAslahBookmarks(aslahBookmarks);
+  }, [aslahBookmarks]);
 
   useEffect(() => {
     saveAslahGitHubConfig(aslahGithubConfig);
@@ -631,6 +640,7 @@ export default function App() {
 
   const handleDeleteAslahBook = useCallback((bookId: string) => {
     setAslahBooks((prev) => prev.filter((b) => b.id !== bookId));
+    setAslahBookmarks((prev) => prev.filter((bm) => bm.bookId !== bookId));
     setAslahPositions((prev) => {
       const next = { ...prev };
       delete next[bookId];
@@ -667,9 +677,29 @@ export default function App() {
     setAslahVoiceNotes((prev) => prev.filter((n) => n.id !== noteId));
   }, []);
 
+  const handleAddAslahBookmark = useCallback((bookmark: AslahBookmark) => {
+    setAslahBookmarks((prev) => [bookmark, ...prev]);
+  }, []);
+
+  const handleDeleteAslahBookmark = useCallback((bookmarkId: string) => {
+    setAslahBookmarks((prev) => prev.filter((bm) => bm.id !== bookmarkId));
+  }, []);
+
+  const handleOpenAslahBookmark = useCallback(
+    (bookmark: AslahBookmark) => {
+      const book = aslahBooks.find((b) => b.id === bookmark.bookId);
+      if (!book) return;
+      void requestMicrophonePermission();
+      setTargetAslahBookmark(bookmark);
+      setActiveBook(book);
+    },
+    [aslahBooks]
+  );
+
   const handleSelectAslahBook = useCallback((book: AslahBookItem) => {
     // درخواست مستقیم دسترسی میکروفون داخل رویداد کلیک کاربر تا مرورگر پنجره اجازه را نمایش دهد
     void requestMicrophonePermission();
+    setTargetAslahBookmark(null);
     setActiveBook(book);
   }, []);
 
@@ -743,12 +773,19 @@ export default function App() {
             settings={aslahSettings}
             savedPosition={aslahPositions[activeBook.id] ?? null}
             voiceNotes={aslahVoiceNotes.filter((n) => n.bookId === activeBook.id)}
+            bookmarks={aslahBookmarks.filter((bm) => bm.bookId === activeBook.id)}
+            initialBookmarkTarget={targetAslahBookmark}
             onSettingsChange={setAslahSettings}
             onPositionSave={handleAslahPositionSave}
             onAddVoiceNote={handleAddAslahVoiceNote}
             onUpdateVoiceNote={handleUpdateAslahVoiceNote}
             onDeleteVoiceNote={handleDeleteAslahVoiceNote}
-            onBack={() => setActiveBook(null)}
+            onAddBookmark={handleAddAslahBookmark}
+            onDeleteBookmark={handleDeleteAslahBookmark}
+            onBack={() => {
+              setTargetAslahBookmark(null);
+              setActiveBook(null);
+            }}
           />
         ) : (
           <HomePager
@@ -782,6 +819,7 @@ export default function App() {
             aslahPanel={
               <AslahHomeView
                 books={aslahBooks}
+                bookmarks={aslahBookmarks}
                 orientation={orientation}
                 isCssRotated={shouldRotateLandscape}
                 onOrientationChange={setOrientation}
@@ -794,6 +832,8 @@ export default function App() {
                 onAddBook={handleAddAslahBook}
                 onDeleteBook={handleDeleteAslahBook}
                 onSelectBook={handleSelectAslahBook}
+                onOpenBookmark={handleOpenAslahBookmark}
+                onDeleteBookmark={handleDeleteAslahBookmark}
               />
             }
           />

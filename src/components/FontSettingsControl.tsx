@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Check, RotateCcw, Type, Upload, X } from 'lucide-react';
 import {
   DEFAULT_ARABIC_FONT_LABEL,
+  DEFAULT_PERSIAN_FONT_STACK,
   PRESET_ARABIC_FONTS,
   installCustomFontFile,
   preloadAllPresetFontLinks,
@@ -95,8 +96,8 @@ export function FontSettingsControl({
           setOpen(true);
         }}
         aria-expanded={open}
-        aria-label="تنظیم فونت برنامه"
-        title="تنظیم فونت کل برنامه"
+        aria-label="فونت بخش انسه"
+        title="تنظیم فونت بخش انسه"
         className="inline-flex h-8 cursor-pointer items-center gap-1 whitespace-nowrap rounded-lg border border-[#d8b44c]/40 bg-white/10 px-2.5 text-xs font-medium text-white transition-colors hover:border-[#d8b44c]/75 hover:bg-white/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d8b44c]/70"
       >
         <Type className="h-3.5 w-3.5 text-[#f0d88b]" aria-hidden="true" />
@@ -105,6 +106,7 @@ export function FontSettingsControl({
 
       {open && (
         <div
+          style={{ fontFamily: DEFAULT_PERSIAN_FONT_STACK }}
           className={`fixed inset-0 z-50 flex items-center justify-center bg-[#08153d]/60 backdrop-blur-[2px] ${
             isLandscape ? 'p-1.5' : 'p-3'
           }`}
@@ -113,8 +115,9 @@ export function FontSettingsControl({
           <section
             role="dialog"
             aria-modal="true"
-            aria-label="انتخاب فونت کل برنامه"
+            aria-label="انتخاب فونت بخش انسه"
             onClick={(e) => e.stopPropagation()}
+            style={{ fontFamily: DEFAULT_PERSIAN_FONT_STACK }}
             className={`flex w-full flex-col overflow-hidden bg-white text-right text-[#16388f] shadow-2xl shadow-[#08153d]/45 ${
               isLandscape
                 ? 'h-[95%] max-h-[95%] max-w-3xl rounded-xl'
@@ -123,15 +126,15 @@ export function FontSettingsControl({
           >
             <div
               className={`flex shrink-0 items-center justify-between gap-2 border-b border-[#dbe4f5] ${
-                isLandscape ? 'px-3 py-1.5' : 'px-4 py-3'
+                isLandscape ? 'px-3.5 py-2' : 'px-4 py-3'
               }`}
             >
               <div className="min-w-0">
-                <h2 className="flex items-center gap-1.5 text-sm font-bold text-[#16388f] sm:text-base">
-                  <Type className="h-4 w-4 shrink-0 text-[#16388f]" aria-hidden="true" />
-                  <span>فونت کل برنامه</span>
+                <h2 className="flex items-center gap-1.5 text-base font-bold text-[#16388f]">
+                  <Type className="h-4.5 w-4.5 shrink-0 text-[#16388f]" aria-hidden="true" />
+                  <span>فونت‌های انسه</span>
                 </h2>
-                <p className="truncate text-[11px] text-[#4560a3]">
+                <p className="truncate text-xs text-[#4560a3]">
                   فعال:{' '}
                   <strong className="font-semibold text-[#16388f]">
                     {activeFontName || DEFAULT_ARABIC_FONT_LABEL}
@@ -196,15 +199,15 @@ export function FontSettingsControl({
                 isLandscape ? 'p-2.5 pb-8' : 'p-3 pb-6'
               }`}
             >
-              <div className="mb-2 flex items-center justify-between text-[11px] text-[#546ba3]">
-                <span>فونت‌های رسمی و متنوع عربی</span>
+              <div className="mb-2.5 flex items-center justify-between text-xs font-medium text-[#546ba3]">
+                <span>فونت‌های فارسی و عربی</span>
                 <span className="tabular-nums">
                   {toPersianDigits(PRESET_ARABIC_FONTS.length)} فونت
                 </span>
               </div>
 
               <div
-                className={`grid gap-1.5 ${
+                className={`grid gap-2 ${
                   isLandscape ? 'grid-cols-2' : 'grid-cols-1'
                 }`}
               >
@@ -221,7 +224,7 @@ export function FontSettingsControl({
                       disabled={busy}
                       onClick={() => void handleSelectPreset(font.id)}
                       aria-pressed={isActive}
-                      className={`flex w-full cursor-pointer items-center justify-between gap-2 rounded-xl border px-3 py-2 text-right transition-colors disabled:opacity-60 ${
+                      className={`flex w-full cursor-pointer items-center justify-between gap-2 rounded-xl border px-3 py-2.5 text-right transition-colors disabled:opacity-60 ${
                         isActive
                           ? 'border-[#16388f] bg-[#eef3fc] shadow-xs'
                           : 'border-[#dbe4f5] bg-white hover:border-[#adc2eb] hover:bg-[#f8faff]'
@@ -229,19 +232,22 @@ export function FontSettingsControl({
                     >
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-1.5">
-                          <span className="truncate text-xs font-bold text-[#16388f]">
+                          <span className="truncate text-sm font-bold text-[#16388f]">
                             {font.label}
                           </span>
-                          <span className="shrink-0 text-[10px] font-medium text-[#647bb3]">
+                          <span className="shrink-0 text-[11px] font-medium text-[#647bb3]">
                             ({font.styleTag})
                           </span>
                         </div>
                         <span
                           lang="ar"
-                          style={{ fontFamily: `"${font.family}", "Noto Naskh Arabic", serif` }}
-                          className="mt-0.5 block truncate text-lg leading-snug text-[#1e3a8a]"
+                          style={{
+                            fontFamily: `"${font.family}", "Noto Naskh Arabic", serif`,
+                            fontSynthesisWeight: 'none',
+                          }}
+                          className="mt-0.5 block truncate text-lg font-normal leading-relaxed text-[#1e3a8a]"
                         >
-                          بِسْمِ اللَّهِ الرَّحْمٰنِ
+                          بِسْمِ اللَّهِ الرَّحْمٰنِ — سلام فارسی
                         </span>
                       </div>
 

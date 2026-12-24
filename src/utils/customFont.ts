@@ -140,6 +140,77 @@ export const PRESET_ARABIC_FONTS: PresetArabicFont[] = [
     styleTag: 'تیتر پررنگ',
     googleFamilyParam: 'Lalezar',
   },
+  // ۱۰ فونت فارسی اضافی
+  {
+    id: 'vazirmatn',
+    label: 'وزیرمتن',
+    family: 'Vazirmatn',
+    styleTag: 'فارسی ساده و خوانا',
+    googleFamilyParam: 'Vazirmatn:wght@400;500;600;700',
+  },
+  {
+    id: 'noto-sans-arabic',
+    label: 'نوتو سنس',
+    family: 'Noto Sans Arabic',
+    styleTag: 'فارسی مدرن',
+    googleFamilyParam: 'Noto+Sans+Arabic:wght@400;500;600;700',
+  },
+  {
+    id: 'gulzar',
+    label: 'گلزار',
+    family: 'Gulzar',
+    styleTag: 'نستعلیق فارسی',
+    googleFamilyParam: 'Gulzar',
+  },
+  {
+    id: 'mirza',
+    label: 'میرزا',
+    family: 'Mirza',
+    styleTag: 'ادبی فارسی',
+    googleFamilyParam: 'Mirza:wght@400;500;600;700',
+  },
+  {
+    id: 'katibeh',
+    label: 'کتیبه',
+    family: 'Katibeh',
+    styleTag: 'کلاسیک فارسی',
+    googleFamilyParam: 'Katibeh',
+  },
+  {
+    id: 'rakkas',
+    label: 'رقاص',
+    family: 'Rakkas',
+    styleTag: 'تیتر سنتی فارسی',
+    googleFamilyParam: 'Rakkas',
+  },
+  {
+    id: 'alexandria',
+    label: 'اسکندریه',
+    family: 'Alexandria',
+    styleTag: 'هندسی فارسی',
+    googleFamilyParam: 'Alexandria:wght@400;500;600;700',
+  },
+  {
+    id: 'baloo-bhaijaan-2',
+    label: 'بالو',
+    family: 'Baloo Bhaijaan 2',
+    styleTag: 'گرد و نرم فارسی',
+    googleFamilyParam: 'Baloo+Bhaijaan+2:wght@400;500;600;700',
+  },
+  {
+    id: 'mada',
+    label: 'مدی',
+    family: 'Mada',
+    styleTag: 'ساده و امروزی',
+    googleFamilyParam: 'Mada:wght@400;500;600;700',
+  },
+  {
+    id: 'rubik',
+    label: 'روبیک',
+    family: 'Rubik',
+    styleTag: 'مرتب و خوانا',
+    googleFamilyParam: 'Rubik:wght@400;500;600;700',
+  },
 ];
 
 const DB_NAME = 'ansah_custom_font_v1';
@@ -255,11 +326,40 @@ function readPresetFontId(): string | null {
   }
 }
 
-function setRootAppFonts(persianStack: string, arabicStack: string): void {
+function setAnsahArabicFontOnly(arabicStack: string): void {
   if (typeof document !== 'undefined') {
-    document.documentElement.style.setProperty('--font-persian-active', persianStack);
+    // فونت رابط کاربری کل برنامه همیشه روی فونت فارسی ساده پیش‌فرض ثابت می‌ماند
+    document.documentElement.style.setProperty(
+      '--font-persian-active',
+      DEFAULT_PERSIAN_FONT_STACK
+    );
     document.documentElement.style.setProperty('--font-arabic-active', arabicStack);
   }
+}
+
+export function getAnsahCustomFontFamily(): string {
+  return CUSTOM_FAMILY_NAME;
+}
+
+export async function getAnsahCustomFontName(): Promise<string | null> {
+  const rec = await readFontRecord();
+  return rec ? rec.name : null;
+}
+
+export async function ensureAnsahCustomFontLoaded(): Promise<string | null> {
+  const rec = await readFontRecord();
+  if (!rec) return null;
+  if (!activeFontFace) {
+    try {
+      const face = new FontFace(CUSTOM_FAMILY_NAME, rec.buffer.slice(0));
+      const loaded = await face.load();
+      document.fonts.add(loaded);
+      activeFontFace = loaded;
+    } catch {
+      return null;
+    }
+  }
+  return rec.name;
 }
 
 function clearCustomFontFace(): void {
@@ -299,12 +399,9 @@ function applyPresetFontToRoot(font: PresetArabicFont): void {
   clearCustomFontFace();
   ensurePresetFontLink(font);
   if (font.id === 'noto-naskh-arabic') {
-    setRootAppFonts(DEFAULT_PERSIAN_FONT_STACK, DEFAULT_ARABIC_FONT_STACK);
+    setAnsahArabicFontOnly(DEFAULT_ARABIC_FONT_STACK);
   } else {
-    setRootAppFonts(
-      `"${font.family}", ${DEFAULT_PERSIAN_FONT_STACK}`,
-      `"${font.family}", ${DEFAULT_ARABIC_FONT_STACK}`
-    );
+    setAnsahArabicFontOnly(`"${font.family}", ${DEFAULT_ARABIC_FONT_STACK}`);
   }
 }
 
@@ -325,7 +422,7 @@ export async function selectPresetArabicFont(fontId: string): Promise<string | n
   if (typeof document !== 'undefined' && document.fonts?.load) {
     try {
       await Promise.race([
-        document.fonts.load(`600 18px "${font.family}"`),
+        document.fonts.load(`400 18px "${font.family}"`),
         new Promise((resolve) => window.setTimeout(resolve, 1800)),
       ]);
     } catch {
@@ -345,15 +442,12 @@ async function registerBufferAsActiveFont(buffer: ArrayBuffer): Promise<void> {
   clearCustomFontFace();
   document.fonts.add(loaded);
   activeFontFace = loaded;
-  setRootAppFonts(
-    `"${CUSTOM_FAMILY_NAME}", ${DEFAULT_PERSIAN_FONT_STACK}`,
-    `"${CUSTOM_FAMILY_NAME}", ${DEFAULT_ARABIC_FONT_STACK}`
-  );
+  setAnsahArabicFontOnly(`"${CUSTOM_FAMILY_NAME}", ${DEFAULT_ARABIC_FONT_STACK}`);
 }
 
 export function applyDefaultArabicFont(): void {
   clearCustomFontFace();
-  setRootAppFonts(DEFAULT_PERSIAN_FONT_STACK, DEFAULT_ARABIC_FONT_STACK);
+  setAnsahArabicFontOnly(DEFAULT_ARABIC_FONT_STACK);
 }
 
 export async function restoreSavedCustomFont(): Promise<string | null> {
