@@ -65,7 +65,9 @@ export interface AslahSettings {
   bgColor: string;
   textColor: string;
   paragraphGapEm: number;
-  /** عرض هر سطر به درصد از عرض صفحه (40 تا 100) */
+  /** فاصله سطرها (line-height) */
+  lineHeight: number;
+  /** عرض هر سطر به درصد از عرض صفحه (40 تا 300) */
   lineWidthPercent: number;
   /** نمایش کنترل‌های پخش روی آیکون صوت یا پنهان (دوبار کلیک) */
   playbackVisibility: AslahPlaybackVisibility;
@@ -73,7 +75,7 @@ export interface AslahSettings {
   thresholdEnabled: boolean;
   /** طول خط تراز: هم‌اندازه عرض متن یا دستی از وسط */
   thresholdLengthMode: AslahThresholdLengthMode;
-  /** درصد طول خط تراز دستی (20 تا 100) */
+  /** درصد طول خط تراز دستی (20 تا 300) */
   thresholdManualWidthPercent: number;
   /** رنگ‌بندی خطوط تراز: تصادفی یا دستی */
   thresholdColorMode: AslahThresholdColorMode;
@@ -114,6 +116,7 @@ export const DEFAULT_ASLAH_SETTINGS: AslahSettings = {
   bgColor: '#f8f5ee',
   textColor: '#1f1c18',
   paragraphGapEm: 1.2,
+  lineHeight: 1.95,
   lineWidthPercent: 86,
   playbackVisibility: 'hidden',
   thresholdEnabled: false,
@@ -224,18 +227,22 @@ export function loadAslahSettings(): AslahSettings {
       textColor: isValidHex(p.textColor) ? p.textColor.trim() : DEFAULT_ASLAH_SETTINGS.textColor,
       paragraphGapEm:
         typeof p.paragraphGapEm === 'number' && Number.isFinite(p.paragraphGapEm)
-          ? Math.min(3.5, Math.max(0.3, Number(p.paragraphGapEm.toFixed(2))))
+          ? Math.min(3.5, Math.max(0, Number(p.paragraphGapEm.toFixed(2))))
           : DEFAULT_ASLAH_SETTINGS.paragraphGapEm,
+      lineHeight:
+        typeof p.lineHeight === 'number' && Number.isFinite(p.lineHeight)
+          ? Math.min(3.5, Math.max(1.1, Number(p.lineHeight.toFixed(2))))
+          : DEFAULT_ASLAH_SETTINGS.lineHeight,
       lineWidthPercent:
         typeof p.lineWidthPercent === 'number' && Number.isFinite(p.lineWidthPercent)
-          ? Math.min(100, Math.max(38, Math.round(p.lineWidthPercent)))
+          ? Math.min(300, Math.max(38, Math.round(p.lineWidthPercent)))
           : DEFAULT_ASLAH_SETTINGS.lineWidthPercent,
       playbackVisibility: p.playbackVisibility === 'visible' ? 'visible' : 'hidden',
       thresholdEnabled: Boolean(p.thresholdEnabled),
       thresholdLengthMode: p.thresholdLengthMode === 'manual' ? 'manual' : 'text-width',
       thresholdManualWidthPercent:
         typeof p.thresholdManualWidthPercent === 'number' && Number.isFinite(p.thresholdManualWidthPercent)
-          ? Math.min(100, Math.max(18, Math.round(p.thresholdManualWidthPercent)))
+          ? Math.min(300, Math.max(18, Math.round(p.thresholdManualWidthPercent)))
           : DEFAULT_ASLAH_SETTINGS.thresholdManualWidthPercent,
       thresholdColorMode: p.thresholdColorMode === 'manual' ? 'manual' : 'random',
       thresholdManualColor: isValidHex(p.thresholdManualColor)

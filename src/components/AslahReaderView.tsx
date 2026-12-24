@@ -108,7 +108,11 @@ export function AslahReaderView({
   const dwellTimerRef = useRef<number | null>(null);
   const micNoticeTimerRef = useRef<number | null>(null);
   const initializedBookRef = useRef<string | null>(null);
+  const savedPositionRef = useRef<AslahDwellPosition | null>(savedPosition);
+  savedPositionRef.current = savedPosition;
+  const userInteractedRef = useRef(false);
   const glideAnimRef = useRef<number | null>(null);
+  const dragAutoPanRafRef = useRef<number | null>(null);
 
   // Audio playback
   const audioElRef = useRef<HTMLAudioElement | null>(null);
@@ -152,10 +156,10 @@ export function AslahReaderView({
     return cleaned.length > 0 ? cleaned : [book.content];
   }, [book.content]);
 
-  // عرض پایه کاغذ متن (بر حسب درصد تنظیم‌شده) — همیشه حول محور x=0 وسط‌چین می‌شود
+  // عرض پایه کاغذ متن (بر حسب درصد تنظیم‌شده تا ۳ برابر عرض صفحه) — همیشه حول محور x=0 وسط‌چین می‌شود
   const paperWidthPx = useMemo(() => {
-    const maxReadable = Math.min(Math.max(340, baseViewportW), 920);
-    return Math.round(maxReadable * (settings.lineWidthPercent / 100));
+    const baseWidth = Math.max(340, baseViewportW);
+    return Math.round(baseWidth * (settings.lineWidthPercent / 100));
   }, [baseViewportW, settings.lineWidthPercent]);
 
   const applyCameraImmediate = useCallback((next: CameraState) => {
@@ -229,23 +233,76 @@ export function AslahReaderView({
     [applyCameraImmediate, cancelGlide]
   );
 
-  // اندازه‌گیری اولیه بوم و قرار دادن متن کتاب در مرکز دید
+  // اندازه‌گیری اولیه بوم و ادامه خودکار دقیقاً از آخرین نقطه مطالعه ذخیره‌شده
   useLayoutEffect(() => {
     const vp = viewportRef.current;
     if (!vp) return;
     const w = vp.clientWidth || 390;
+    const h = vp.clientHeight || 844;
     setBaseViewportW(w);
 
     if (initializedBookRef.current !== book.id) {
       initializedBookRef.current = book.id;
-      const initial: CameraState = {
-        panX: w / 2,
-        panY: 68,
-        zoom: 1,
-      };
-      commitCamera(initial);
+      userInteractedRef.current = false;
+      const saved = savedPositionRef.current;
+      if (saved) {
+        const targetZoom = saved.zoom ? clampZoom(Math.max(0.5, saved.zoom)) : 1;
+        const pEl = paragraphRefs.current[saved.paragraphIndex];
+        if (pEl) {
+          const worldY = pEl.offsetTop + saved.offsetInParagraph;
+          commitCamera({
+            zoom: targetZoom,
+            panX:
+              typeof saved.panX === 'number' && Math.abs(saved.panX - w / 2) < w * 0.45
+                ? saved.panX
+                : w / 2,
+            panY: h * 0.44 - worldY * targetZoom,
+          });
+        } else if (typeof saved.panX === 'number' && typeof saved.panY === 'number') {
+          commitCamera({ panX: saved.panX, panY: saved.panY, zoom: targetZoom });
+        } else {
+          commitCamera({
+            panX: w / 2,
+            panY: h * 0.44 - saved.scrollTop * targetZoom,
+            zoom: targetZoom,
+          });
+        }
+      } else {
+        commitCamera({
+          panX: w / 2,
+          panY: 68,
+          zoom: 1,
+        });
+      }
     }
   }, [book.id, commitCamera, orientation]);
+
+  // پس از محاسبه ارتفاع نهایی پاراگراف‌ها/فونت، اگر کاربر هنوز صفحه را حرکت نداده، دقیقاً روی آخرین نقطه می‌نشیند
+  useEffect(() => {
+    const saved = savedPositionRef.current;
+    if (!saved || userInteractedRef.current) return;
+    const vp = viewportRef.current;
+    if (!vp) return;
+    const raf = window.requestAnimationFrame(() => {
+      if (userInteractedRef.current) return;
+      const pEl = paragraphRefs.current[saved.paragraphIndex];
+      if (!pEl) return;
+      const w = vp.clientWidth || 390;
+      const h = vp.clientHeight || 844;
+      const targetZoom = saved.zoom ? clampZoom(Math.max(0.5, saved.zoom)) : 1;
+      const worldY = pEl.offsetTop + saved.offsetInParagraph;
+      commitCamera({
+        zoom: targetZoom,
+        panX:
+          typeof saved.panX === 'number' && Math.abs(saved.panX - w / 2) < w * 0.45
+            ? saved.panX
+            : w / 2,
+        panY: h * 0.44 - worldY * targetZoom,
+      });
+    });
+    return () => window.cancelAnimationFrame(raf);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [book.id, fontReadyTick, commitCamera]);
 
   useEffect(() => {
     const vp = viewportRef.current;
@@ -328,6 +385,7 @@ export function AslahReaderView({
     settings.fontId,
     settings.fontSizePx,
     settings.paragraphGapEm,
+    settings.lineHeight,
     settings.lineWidthPercent,
     paperWidthPx,
     fontReadyTick,
@@ -366,6 +424,10 @@ export function AslahReaderView({
   useEffect(() => {
     return () => {
       cancelGlide();
+      if (dragAutoPanRafRef.current !== null) {
+        window.cancelAnimationFrame(dragAutoPanRafRef.current);
+        dragAutoPanRafRef.current = null;
+      }
       if (dwellTimerRef.current !== null) window.clearTimeout(dwellTimerRef.current);
       if (holdTimerRef.current !== null) window.clearTimeout(holdTimerRef.current);
       if (micNoticeTimerRef.current !== null) window.clearTimeout(micNoticeTimerRef.current);
@@ -661,6 +723,7 @@ export function AslahReaderView({
     if (target && target.closest('[data-aslah-control="true"]')) return;
 
     cancelGlide();
+    userInteractedRef.current = true;
 
     if (e.touches.length === 2) {
       cancelHoldTimer();
@@ -818,6 +881,7 @@ export function AslahReaderView({
     if (target && target.closest('[data-aslah-control="true"]')) return;
 
     cancelGlide();
+    userInteractedRef.current = true;
     const p = clientToLocal(e.clientX, e.clientY);
     mouseDownRef.current = { lastLx: p.lx, lastLy: p.ly, moved: false };
 
@@ -896,6 +960,7 @@ export function AslahReaderView({
       if (showSettings) return;
       e.preventDefault();
       cancelGlide();
+      userInteractedRef.current = true;
       const p = clientToLocal(e.clientX, e.clientY);
       const cam = cameraRef.current;
       const factor = Math.exp(-e.deltaY * 0.0022);
@@ -966,7 +1031,7 @@ export function AslahReaderView({
     onDeleteVoiceNote(noteId);
   };
 
-  // کشیدن خط بالا، پایین یا کل نوار آستانه متناسب با زوم فعلی و چرخش صفحه
+  // کشیدن خط بالا، پایین یا کل نوار آستانه بدون هیچ محدودیتی + اسکرول خودکار هنگام نزدیک شدن به لبه پایین/بالای صفحه
   const startThresholdDrag = (
     e: React.PointerEvent<HTMLElement>,
     note: AslahVoiceNote,
@@ -976,37 +1041,101 @@ export function AslahReaderView({
     e.stopPropagation();
     e.preventDefault();
     cancelHoldTimer();
+    cancelGlide();
+    userInteractedRef.current = true;
     panDragRef.current = null;
     mouseDownRef.current = null;
 
+    if (dragAutoPanRafRef.current !== null) {
+      window.cancelAnimationFrame(dragAutoPanRafRef.current);
+      dragAutoPanRafRef.current = null;
+    }
+
+    const captureTarget = e.currentTarget;
+    const pointerId = e.pointerId;
+    try {
+      captureTarget.setPointerCapture?.(pointerId);
+    } catch {
+      // Ignore if pointer capture is unsupported
+    }
+
     let lastX = e.clientX;
     let lastY = e.clientY;
+    let latestLocalY = clientToLocal(e.clientX, e.clientY).ly;
     let curTop = note.topOffsetPx;
     let curBottom = note.bottomOffsetPx;
     let curShift = note.bandShiftPx;
+
+    const applyWorldDelta = (worldDy: number) => {
+      if (Math.abs(worldDy) < 0.01) return;
+      if (part === 'top') {
+        curTop = Math.min(curBottom - 16, curTop + worldDy);
+        onUpdateVoiceNote(note.id, { topOffsetPx: Math.round(curTop) });
+      } else if (part === 'bottom') {
+        curBottom = Math.max(curTop + 16, curBottom + worldDy);
+        onUpdateVoiceNote(note.id, { bottomOffsetPx: Math.round(curBottom) });
+      } else {
+        curShift = curShift + worldDy;
+        onUpdateVoiceNote(note.id, { bandShiftPx: Math.round(curShift) });
+      }
+    };
+
+    const runAutoPan = () => {
+      const vp = viewportRef.current;
+      if (vp) {
+        const vpH = vp.clientHeight || 600;
+        const edgeZone = 82;
+        let panStep = 0;
+
+        if (latestLocalY > vpH - edgeZone) {
+          const intensity = Math.min(1, (latestLocalY - (vpH - edgeZone)) / edgeZone);
+          panStep = -(3.5 + intensity * 16);
+        } else if (latestLocalY < edgeZone) {
+          const intensity = Math.min(1, (edgeZone - latestLocalY) / edgeZone);
+          panStep = 3.5 + intensity * 16;
+        }
+
+        if (panStep !== 0) {
+          const cam = cameraRef.current;
+          applyCameraImmediate({
+            zoom: cam.zoom,
+            panX: cam.panX,
+            panY: cam.panY + panStep,
+          });
+          // وقتی صفحه خودش پایین می‌رود، خط تراز دقیقاً زیر انگشت بیشتر باز یا جابه‌جا می‌شود
+          const worldDy = -panStep / Math.max(0.05, cam.zoom);
+          applyWorldDelta(worldDy);
+        }
+      }
+      dragAutoPanRafRef.current = window.requestAnimationFrame(runAutoPan);
+    };
+
+    dragAutoPanRafRef.current = window.requestAnimationFrame(runAutoPan);
 
     const onMove = (ev: PointerEvent) => {
       const screenDy = isCssRotated ? -(ev.clientX - lastX) : ev.clientY - lastY;
       lastX = ev.clientX;
       lastY = ev.clientY;
+      latestLocalY = clientToLocal(ev.clientX, ev.clientY).ly;
       const worldDy = screenDy / Math.max(0.05, cameraRef.current.zoom);
-
-      if (part === 'top') {
-        curTop = Math.min(curBottom - 16, Math.max(-420, curTop + worldDy));
-        onUpdateVoiceNote(note.id, { topOffsetPx: Math.round(curTop) });
-      } else if (part === 'bottom') {
-        curBottom = Math.max(curTop + 16, Math.min(420, curBottom + worldDy));
-        onUpdateVoiceNote(note.id, { bottomOffsetPx: Math.round(curBottom) });
-      } else {
-        curShift = Math.max(-420, Math.min(420, curShift + worldDy));
-        onUpdateVoiceNote(note.id, { bandShiftPx: Math.round(curShift) });
-      }
+      applyWorldDelta(worldDy);
     };
 
     const onUp = () => {
+      if (dragAutoPanRafRef.current !== null) {
+        window.cancelAnimationFrame(dragAutoPanRafRef.current);
+        dragAutoPanRafRef.current = null;
+      }
+      try {
+        captureTarget.releasePointerCapture?.(pointerId);
+      } catch {
+        // Ignore
+      }
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
       window.removeEventListener('pointercancel', onUp);
+      setCamera({ ...cameraRef.current });
+      scheduleDwellCheck();
     };
 
     window.addEventListener('pointermove', onMove);
@@ -1032,10 +1161,13 @@ export function AslahReaderView({
   const thresholdWidthPx =
     settings.thresholdLengthMode === 'manual'
       ? Math.round(
-          Math.min(Math.max(340, baseViewportW), 920) *
+          Math.max(340, baseViewportW) *
             (settings.thresholdManualWidthPercent / 100)
         )
       : paperWidthPx;
+
+  // ناحیه لمس بسیار بزرگ و جبران‌شده با زوم برای گرفتن بسیار راحت خطوط تراز
+  const lineHitHalfPx = Math.max(26, Math.min(220, 28 / Math.max(0.12, camera.zoom)));
 
   const subtleBtnClass = isDarkBg
     ? 'bg-black/25 text-white/75 hover:bg-black/45 hover:text-white'
@@ -1137,23 +1269,24 @@ export function AslahReaderView({
               left: `${-paperWidthPx / 2}px`,
               fontFamily: activeFontFamily,
               fontSize: `${settings.fontSizePx}px`,
+              lineHeight: settings.lineHeight,
             }}
-            className="absolute top-0 px-4 text-right leading-[1.95]"
+            className="absolute top-0 px-4 text-right"
           >
-            {/* نشانگر میکروفون کمرنگ + نبض ملایم هنگام ضبط */}
+            {/* نشانگر میکروفون کمرنگ + نبض ملایم هنگام ضبط (در فضای خالی بیرون متن) */}
             {recordingOverlay && (
               <div
                 aria-live="polite"
-                style={{ top: recordingOverlay.anchorY }}
-                className="pointer-events-none absolute -right-11 z-30 -translate-y-1/2"
+                style={{ top: recordingOverlay.anchorY, left: '100%', marginLeft: '14px' }}
+                className="pointer-events-none absolute z-30 -translate-y-1/2"
               >
-                <div className="relative flex h-10 w-10 items-center justify-center">
+                <div className="relative flex h-11 w-11 items-center justify-center">
                   <span
                     aria-hidden="true"
                     className="absolute inset-0 animate-ping rounded-full bg-[#b91c1c]/20"
                   />
-                  <span className="relative flex h-8 w-8 items-center justify-center rounded-full bg-[#b91c1c]/15 text-[#b91c1c]/65">
-                    <Mic className="h-4 w-4" aria-hidden="true" />
+                  <span className="relative flex h-9 w-9 items-center justify-center rounded-full bg-[#b91c1c]/15 text-[#b91c1c]/65">
+                    <Mic className="h-4.5 w-4.5" aria-hidden="true" />
                   </span>
                 </div>
               </div>
@@ -1198,42 +1331,70 @@ export function AslahReaderView({
                         />
                       )}
 
+                      {/* خط بالا با ناحیه گرفتن بسیار بزرگ و دستگیره واضح */}
                       <div
-                        onPointerDown={(e) => startThresholdDrag(e, note, 'top')}
                         style={{
                           height: settings.thresholdThicknessPx,
                           backgroundColor: note.color,
                         }}
-                        className={`absolute inset-x-0 top-0 ${
-                          isUnlocked
-                            ? 'touch-none cursor-ns-resize after:absolute after:inset-x-0 after:-top-3 after:-bottom-3 after:content-[""]'
-                            : ''
-                        }`}
+                        className="absolute inset-x-0 top-0"
                       />
+                      {isUnlocked && (
+                        <div
+                          onPointerDown={(e) => startThresholdDrag(e, note, 'top')}
+                          style={{
+                            top: -Math.round(lineHitHalfPx * 1.4),
+                            height: Math.round(lineHitHalfPx * 2.0),
+                          }}
+                          className="absolute inset-x-0 z-20 touch-none cursor-ns-resize"
+                        >
+                          <span
+                            style={{
+                              backgroundColor: note.color,
+                              top: Math.round(lineHitHalfPx * 1.4),
+                            }}
+                            className="absolute left-1/2 h-2.5 w-16 -translate-x-1/2 -translate-y-1/2 rounded-full opacity-90 shadow-md ring-2 ring-white"
+                          />
+                        </div>
+                      )}
 
+                      {/* خط پایین با ناحیه گرفتن بسیار بزرگ و دستگیره واضح */}
                       <div
-                        onPointerDown={(e) => startThresholdDrag(e, note, 'bottom')}
                         style={{
                           height: settings.thresholdThicknessPx,
                           backgroundColor: note.color,
                         }}
-                        className={`absolute inset-x-0 bottom-0 ${
-                          isUnlocked
-                            ? 'touch-none cursor-ns-resize after:absolute after:inset-x-0 after:-top-3 after:-bottom-3 after:content-[""]'
-                            : ''
-                        }`}
+                        className="absolute inset-x-0 bottom-0"
                       />
+                      {isUnlocked && (
+                        <div
+                          onPointerDown={(e) => startThresholdDrag(e, note, 'bottom')}
+                          style={{
+                            bottom: -Math.round(lineHitHalfPx * 1.4),
+                            height: Math.round(lineHitHalfPx * 2.0),
+                          }}
+                          className="absolute inset-x-0 z-20 touch-none cursor-ns-resize"
+                        >
+                          <span
+                            style={{
+                              backgroundColor: note.color,
+                              bottom: Math.round(lineHitHalfPx * 1.4),
+                            }}
+                            className="absolute left-1/2 h-2.5 w-16 -translate-x-1/2 translate-y-1/2 rounded-full opacity-90 shadow-md ring-2 ring-white"
+                          />
+                        </div>
+                      )}
 
                       {isUnlocked && (
-                        <div className="absolute -top-9 left-1/2 flex -translate-x-1/2 items-center gap-1 rounded-full bg-white/95 px-2 py-0.5 shadow-md ring-1 ring-black/10">
+                        <div className="absolute -top-14 left-1/2 z-30 flex -translate-x-1/2 items-center gap-2 rounded-full bg-white/95 px-2.5 py-1 shadow-lg ring-1 ring-black/15">
                           <button
                             type="button"
                             onPointerDown={(e) => startThresholdDrag(e, note, 'band')}
                             aria-label="جابه‌جایی کل تراز"
-                            title="برای جابه‌جایی بکشید"
-                            className="inline-flex h-6 w-6 touch-none cursor-grab items-center justify-center rounded-full text-[#35625b] active:cursor-grabbing"
+                            title="برای جابه‌جایی کل تراز بکشید"
+                            className="inline-flex h-9 w-9 touch-none cursor-grab items-center justify-center rounded-full bg-[#edf4f2] text-[#143934] active:cursor-grabbing"
                           >
-                            <GripHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
+                            <GripHorizontal className="h-5 w-5" aria-hidden="true" />
                           </button>
                           <button
                             type="button"
@@ -1246,20 +1407,21 @@ export function AslahReaderView({
                             }}
                             aria-label="تایید و قفل تراز"
                             title="تایید ترازبندی"
-                            className="inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-full bg-[#15803d] text-white"
+                            className="inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-full bg-[#15803d] text-white shadow-sm hover:bg-[#166534]"
                           >
-                            <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                            <Check className="h-5 w-5 stroke-[2.5]" aria-hidden="true" />
                           </button>
                         </div>
                       )}
                     </div>
                   )}
 
-                  {/* آیکون صوت پررنگ + کنترل‌های پخش/قفل/حذف فوری */}
+                  {/* آیکون صوت پررنگ + کنترل‌های بزرگتر در فضای خالی بیرون متن */}
                   <div
                     data-aslah-control="true"
-                    style={{ top: centerY }}
-                    className="absolute -right-10 z-20 flex -translate-y-1/2 items-center gap-1"
+                    dir="ltr"
+                    style={{ top: centerY, left: '100%', marginLeft: '14px' }}
+                    className="absolute z-20 flex -translate-y-1/2 items-center gap-2 whitespace-nowrap"
                   >
                     <button
                       type="button"
@@ -1271,13 +1433,13 @@ export function AslahReaderView({
                           : 'یادداشت صوتی'
                       }
                       style={{ backgroundColor: note.color }}
-                      className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-full text-white shadow-sm ring-2 ring-white/80 transition-transform active:scale-95"
+                      className="inline-flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-full text-white shadow-md ring-2 ring-white/90 transition-transform active:scale-95"
                     >
-                      <Volume2 className="h-3.5 w-3.5" aria-hidden="true" />
+                      <Volume2 className="h-4.5 w-4.5" aria-hidden="true" />
                     </button>
 
                     {controlsVisible && (
-                      <div className="flex items-center gap-1 rounded-full bg-white/95 px-1.5 py-0.5 text-[#143934] shadow-md ring-1 ring-black/10">
+                      <div className="flex items-center gap-1.5 rounded-full bg-white/95 px-2 py-1 text-[#143934] shadow-lg ring-1 ring-black/15">
                         <button
                           type="button"
                           onClick={(e) => {
@@ -1286,12 +1448,12 @@ export function AslahReaderView({
                           }}
                           aria-label={isPlaying ? 'توقف پخش' : 'پخش صوت'}
                           title={isPlaying ? 'توقف' : 'پخش'}
-                          className="inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-full bg-[#163d38] text-white"
+                          className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full bg-[#163d38] text-white"
                         >
                           {isPlaying ? (
-                            <Pause className="h-3 w-3" aria-hidden="true" />
+                            <Pause className="h-4 w-4" aria-hidden="true" />
                           ) : (
-                            <Play className="h-3 w-3 fill-current" aria-hidden="true" />
+                            <Play className="h-4 w-4 fill-current" aria-hidden="true" />
                           )}
                         </button>
 
@@ -1315,16 +1477,16 @@ export function AslahReaderView({
                                 ? 'باز کردن قفل جابه‌جایی تراز'
                                 : 'قفل تراز'
                             }
-                            className={`inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-full ${
+                            className={`inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full ${
                               note.isLocked
                                 ? 'bg-[#eef3f2] text-[#35625b]'
                                 : 'bg-[#fef3c7] text-[#b45309]'
                             }`}
                           >
                             {note.isLocked ? (
-                              <Lock className="h-3 w-3" aria-hidden="true" />
+                              <Lock className="h-4 w-4" aria-hidden="true" />
                             ) : (
-                              <Unlock className="h-3 w-3" aria-hidden="true" />
+                              <Unlock className="h-4 w-4" aria-hidden="true" />
                             )}
                           </button>
                         )}
@@ -1337,9 +1499,9 @@ export function AslahReaderView({
                           }}
                           aria-label="حذف صوت"
                           title="حذف فوری"
-                          className="inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-full text-[#b91c1c] hover:bg-red-50"
+                          className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full text-[#b91c1c] hover:bg-red-50"
                         >
-                          <Trash2 className="h-3 w-3" aria-hidden="true" />
+                          <Trash2 className="h-4 w-4" aria-hidden="true" />
                         </button>
                       </div>
                     )}

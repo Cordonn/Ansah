@@ -292,19 +292,45 @@ export function AslahSettingsModal({
               {/* فاصله پاراگراف‌ها */}
               <div className="space-y-1 border-t border-[#dfebe8] pt-2.5">
                 <div className="flex items-center justify-between text-xs">
-                  <span className="font-bold text-[#143934]">فاصله پاراگراف‌ها</span>
+                  <span className="flex items-center gap-1.5 font-bold text-[#143934]">
+                    <span>فاصله پاراگراف‌ها</span>
+                    <span className="text-[10px] font-medium text-[#426b64]">
+                      (بر اساس فایل)
+                    </span>
+                  </span>
                   <span className="text-[11px] text-[#35625b] tabular-nums">
                     {toPersianDigits(settings.paragraphGapEm.toFixed(1))}
                   </span>
                 </div>
                 <input
                   type="range"
-                  min={0.3}
-                  max={3.2}
+                  min={0}
+                  max={3.5}
                   step={0.1}
                   value={settings.paragraphGapEm}
                   onChange={(e) =>
                     update({ paragraphGapEm: Number(e.target.value) })
+                  }
+                  className="w-full accent-[#163d38]"
+                />
+              </div>
+
+              {/* فاصله سطر */}
+              <div className="space-y-1 border-t border-[#dfebe8] pt-2.5">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-bold text-[#143934]">فاصله سطر</span>
+                  <span className="text-[11px] text-[#35625b] tabular-nums">
+                    {toPersianDigits(settings.lineHeight.toFixed(2))}
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min={1.1}
+                  max={3.5}
+                  step={0.05}
+                  value={settings.lineHeight}
+                  onChange={(e) =>
+                    update({ lineHeight: Number(e.target.value) })
                   }
                   className="w-full accent-[#163d38]"
                 />
@@ -321,8 +347,8 @@ export function AslahSettingsModal({
                 <input
                   type="range"
                   min={40}
-                  max={100}
-                  step={2}
+                  max={300}
+                  step={5}
                   value={settings.lineWidthPercent}
                   onChange={(e) =>
                     update({ lineWidthPercent: Number(e.target.value) })
@@ -537,8 +563,8 @@ export function AslahSettingsModal({
                     <input
                       type="range"
                       min={20}
-                      max={100}
-                      step={2}
+                      max={300}
+                      step={5}
                       value={settings.thresholdManualWidthPercent}
                       onChange={(e) =>
                         update({
