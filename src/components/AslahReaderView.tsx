@@ -27,12 +27,9 @@ import {
   ensurePresetFontLink,
 } from '../utils/customFont';
 import {
-  MicPermissionState,
   deleteVoiceBlob,
   getAslahCustomFontFamily,
   getVoiceBlob,
-  queryMicrophonePermission,
-  requestMicrophonePermission,
   restoreAslahCustomFont,
   saveVoiceBlob,
 } from '../utils/aslahAudioDb';
@@ -107,7 +104,6 @@ export function AslahReaderView({
   const [expandedNoteId, setExpandedNoteId] = useState<string | null>(null);
   const [playingNoteId, setPlayingNoteId] = useState<string | null>(null);
   const [recordingOverlay, setRecordingOverlay] = useState<RecordingOverlay | null>(null);
-  const [micPerm, setMicPerm] = useState<MicPermissionState>('prompt');
   const [micNotice, setMicNotice] = useState('');
   const [noteAnchorsY, setNoteAnchorsY] = useState<Record<string, number>>({});
   const [fontReadyTick, setFontReadyTick] = useState(0);
@@ -334,17 +330,6 @@ export function AslahReaderView({
     return () => ro.disconnect();
   }, []);
 
-  // بررسی وضعیت دسترسی میکروفون هنگام ورود به کتاب
-  useEffect(() => {
-    let active = true;
-    void queryMicrophonePermission().then((state) => {
-      if (active) setMicPerm(state);
-    });
-    return () => {
-      active = false;
-    };
-  }, [book.id]);
-
   // بارگذاری فونت اختصاصی اصلح
   useEffect(() => {
     let active = true;
@@ -357,8 +342,9 @@ export function AslahReaderView({
       if (preset) {
         ensurePresetFontLink(preset);
         if (document.fonts?.load) {
+          const weight = settings.isBold ? 700 : 400;
           void document.fonts
-            .load(`400 ${settings.fontSizePx}px "${preset.family}"`)
+            .load(`${weight} ${settings.fontSizePx}px "${preset.family}"`)
             .then(() => {
               if (active) setFontReadyTick((t) => t + 1);
             })
@@ -369,7 +355,7 @@ export function AslahReaderView({
     return () => {
       active = false;
     };
-  }, [settings.fontId, settings.fontSizePx]);
+  }, [settings.fontId, settings.fontSizePx, settings.isBold]);
 
   const activeFontFamily = useMemo(() => {
     if (settings.fontId === 'custom') {
@@ -404,6 +390,7 @@ export function AslahReaderView({
     recomputeNoteAnchors,
     settings.fontId,
     settings.fontSizePx,
+    settings.isBold,
     settings.paragraphGapEm,
     settings.lineHeight,
     settings.lineWidthPercent,
@@ -420,12 +407,6 @@ export function AslahReaderView({
       setMicNotice('');
       micNoticeTimerRef.current = null;
     }, 2800);
-  }, []);
-
-  const requestAndSyncMic = useCallback(async (): Promise<MicPermissionState> => {
-    const result = await requestMicrophonePermission();
-    setMicPerm(result);
-    return result;
   }, []);
 
   // پاکسازی منابع هنگام خروج
@@ -687,14 +668,12 @@ export function AslahReaderView({
         !navigator.mediaDevices?.getUserMedia ||
         typeof MediaRecorder === 'undefined'
       ) {
-        setMicPerm('unsupported');
         showTempNotice('ضبط صوت در این مرورگر پشتیبانی نمی‌شود.');
         return;
       }
 
       try {
         const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-        setMicPerm('granted');
         // اگر کاربر در حین نمایش پنجره اجازه دستش را برداشته، ضبط متوقف می‌شود اما اجازه گرفته‌شده باقی می‌ماند
         if (!holdActiveRef.current) {
           stream.getTracks().forEach((tr) => tr.stop());
@@ -712,7 +691,7 @@ export function AslahReaderView({
         recorder.start();
         setRecordingOverlay(overlay);
       } catch {
-        setMicPerm('denied');
+        // Ignore denied/cancelled recording attempts
       }
     },
     [showTempNotice]
@@ -1289,6 +1268,7 @@ export function AslahReaderView({
               left: `${-paperWidthPx / 2}px`,
               fontFamily: activeFontFamily,
               fontSize: `${settings.fontSizePx}px`,
+              fontWeight: settings.isBold ? 700 : 400,
               lineHeight: settings.lineHeight,
             }}
             className="absolute top-0 px-4 text-right"
@@ -1421,32 +1401,61 @@ export function AslahReaderView({
                       )}
 
                       {isUnlocked && (
-                        <div className="absolute -top-14 left-1/2 z-30 flex -translate-x-1/2 items-center gap-2 rounded-full bg-white/95 px-2.5 py-1 shadow-lg ring-1 ring-black/15">
-                          <button
-                            type="button"
-                            onPointerDown={(e) => startThresholdDrag(e, note, 'band')}
-                            aria-label="جابه‌جایی کل تراز"
-                            title="برای جابه‌جایی کل تراز بکشید"
-                            className="inline-flex h-9 w-9 touch-none cursor-grab items-center justify-center rounded-full bg-[#edf4f2] text-[#143934] active:cursor-grabbing"
-                          >
-                            <GripHorizontal className="h-5 w-5" aria-hidden="true" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              onUpdateVoiceNote(note.id, {
-                                isLocked: true,
-                                hasThreshold: true,
-                              });
-                            }}
-                            aria-label="تایید و قفل تراز"
-                            title="تایید ترازبندی"
-                            className="inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-full bg-[#15803d] text-white shadow-sm hover:bg-[#166534]"
-                          >
-                            <Check className="h-5 w-5 stroke-[2.5]" aria-hidden="true" />
-                          </button>
-                        </div>
+                        <>
+                          <div className="absolute -top-14 left-1/2 z-30 flex -translate-x-1/2 items-center gap-2 rounded-full bg-white/95 px-2.5 py-1 shadow-lg ring-1 ring-black/15">
+                            <button
+                              type="button"
+                              onPointerDown={(e) => startThresholdDrag(e, note, 'band')}
+                              aria-label="جابه‌جایی کل تراز"
+                              title="برای جابه‌جایی کل تراز بکشید"
+                              className="inline-flex h-9 w-9 touch-none cursor-grab items-center justify-center rounded-full bg-[#edf4f2] text-[#143934] active:cursor-grabbing"
+                            >
+                              <GripHorizontal className="h-5 w-5" aria-hidden="true" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                onUpdateVoiceNote(note.id, {
+                                  isLocked: true,
+                                  hasThreshold: true,
+                                });
+                              }}
+                              aria-label="تایید و قفل تراز"
+                              title="تایید ترازبندی"
+                              className="inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-full bg-[#15803d] text-white shadow-sm hover:bg-[#166534]"
+                            >
+                              <Check className="h-5 w-5 stroke-[2.5]" aria-hidden="true" />
+                            </button>
+                          </div>
+
+                          <div className="absolute -bottom-14 left-1/2 z-30 flex -translate-x-1/2 items-center gap-2 rounded-full bg-white/95 px-2.5 py-1 shadow-lg ring-1 ring-black/15">
+                            <button
+                              type="button"
+                              onPointerDown={(e) => startThresholdDrag(e, note, 'band')}
+                              aria-label="جابه‌جایی کل تراز"
+                              title="برای جابه‌جایی کل تراز بکشید"
+                              className="inline-flex h-9 w-9 touch-none cursor-grab items-center justify-center rounded-full bg-[#edf4f2] text-[#143934] active:cursor-grabbing"
+                            >
+                              <GripHorizontal className="h-5 w-5" aria-hidden="true" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                onUpdateVoiceNote(note.id, {
+                                  isLocked: true,
+                                  hasThreshold: true,
+                                });
+                              }}
+                              aria-label="تایید و قفل تراز"
+                              title="تایید ترازبندی"
+                              className="inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-full bg-[#15803d] text-white shadow-sm hover:bg-[#166534]"
+                            >
+                              <Check className="h-5 w-5 stroke-[2.5]" aria-hidden="true" />
+                            </button>
+                          </div>
+                        </>
                       )}
                     </div>
                   )}
@@ -1767,9 +1776,7 @@ export function AslahReaderView({
           orientation={orientation}
           isLandscape={isLandscape}
           isCssRotated={isCssRotated}
-          micPerm={micPerm}
           onOrientationChange={onOrientationChange}
-          onRequestMicPermission={requestAndSyncMic}
           onChange={onSettingsChange}
           onClose={() => setShowSettings(false)}
         />

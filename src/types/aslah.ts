@@ -65,6 +65,8 @@ export interface AslahSettings {
   /** نام فایل فونت آپلودشده در IndexedDB اختصاصی اصلح */
   customFontName: string | null;
   fontSizePx: number;
+  /** ضخیم (Bold) کردن متن کتاب برای خوانایی بهتر */
+  isBold: boolean;
   bgColor: string;
   textColor: string;
   paragraphGapEm: number;
@@ -129,6 +131,7 @@ export const DEFAULT_ASLAH_SETTINGS: AslahSettings = {
   fontId: 'amiri',
   customFontName: null,
   fontSizePx: 22,
+  isBold: false,
   bgColor: '#f8f5ee',
   textColor: '#1f1c18',
   paragraphGapEm: 1.2,
@@ -243,6 +246,7 @@ export function loadAslahSettings(): AslahSettings {
         typeof p.fontSizePx === 'number' && Number.isFinite(p.fontSizePx)
           ? Math.min(48, Math.max(13, Math.round(p.fontSizePx)))
           : DEFAULT_ASLAH_SETTINGS.fontSizePx,
+      isBold: Boolean(p.isBold),
       bgColor: isValidHex(p.bgColor) ? p.bgColor.trim() : DEFAULT_ASLAH_SETTINGS.bgColor,
       textColor: isValidHex(p.textColor) ? p.textColor.trim() : DEFAULT_ASLAH_SETTINGS.textColor,
       paragraphGapEm:

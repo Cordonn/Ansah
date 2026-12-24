@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from 'react';
 import {
   Bookmark,
   Check,
-  Mic,
   Palette,
   Plus,
   RotateCcw,
@@ -29,7 +28,6 @@ import {
   preloadAllPresetFontLinks,
 } from '../utils/customFont';
 import {
-  MicPermissionState,
   clearAslahCustomFont,
   installAslahCustomFont,
 } from '../utils/aslahAudioDb';
@@ -177,9 +175,7 @@ interface AslahSettingsModalProps {
   orientation: 'portrait' | 'landscape';
   isLandscape: boolean;
   isCssRotated: boolean;
-  micPerm: MicPermissionState;
   onOrientationChange: (next: 'portrait' | 'landscape') => void;
-  onRequestMicPermission: () => Promise<MicPermissionState>;
   onChange: (next: AslahSettings) => void;
   onClose: () => void;
 }
@@ -189,21 +185,20 @@ export function AslahSettingsModal({
   orientation,
   isLandscape,
   isCssRotated,
-  micPerm,
   onOrientationChange,
-  onRequestMicPermission,
   onChange,
   onClose,
 }: AslahSettingsModalProps) {
   const [fontError, setFontError] = useState('');
   const [busyFont, setBusyFont] = useState(false);
-  const [busyMic, setBusyMic] = useState(false);
+  const [isAdjusting, setIsAdjusting] = useState(false);
   const [presets, setPresets] = useState<AslahPreset[]>(() => loadAslahPresets());
   const [isNamingPreset, setIsNamingPreset] = useState(false);
   const [presetNameDraft, setPresetNameDraft] = useState('');
   const [activePresetId, setActivePresetId] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
+  const adjustTimerRef = useRef<number | null>(null);
 
   useRotatedScroll(scrollRef, isCssRotated, true);
 
@@ -223,6 +218,26 @@ export function AslahSettingsModal({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [isNamingPreset, onClose]);
 
+  useEffect(() => {
+    return () => {
+      if (adjustTimerRef.current !== null) {
+        window.clearTimeout(adjustTimerRef.current);
+        adjustTimerRef.current = null;
+      }
+    };
+  }, []);
+
+  const flashPeekBehind = () => {
+    setIsAdjusting(true);
+    if (adjustTimerRef.current !== null) {
+      window.clearTimeout(adjustTimerRef.current);
+    }
+    adjustTimerRef.current = window.setTimeout(() => {
+      setIsAdjusting(false);
+      adjustTimerRef.current = null;
+    }, 650);
+  };
+
   const handleConfirmSavePreset = () => {
     const cleanName = presetNameDraft.trim();
     if (!cleanName || presets.length >= MAX_ASLAH_PRESETS) return;
@@ -241,6 +256,7 @@ export function AslahSettingsModal({
   };
 
   const handleApplyPreset = (preset: AslahPreset) => {
+    flashPeekBehind();
     onChange({ ...DEFAULT_ASLAH_SETTINGS, ...preset.settings });
     setActivePresetId(preset.id);
   };
@@ -252,8 +268,10 @@ export function AslahSettingsModal({
     if (activePresetId === presetId) setActivePresetId(null);
   };
 
-  const update = (patch: Partial<AslahSettings>) =>
+  const update = (patch: Partial<AslahSettings>) => {
+    flashPeekBehind();
     onChange({ ...settings, ...patch });
+  };
 
   const handleFontFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -291,9 +309,11 @@ export function AslahSettingsModal({
 
   return (
     <div
-      className={`fixed inset-0 z-50 flex items-center justify-center bg-[#061412]/60 backdrop-blur-[2px] ${
-        isLandscape ? 'p-1.5' : 'p-3'
-      }`}
+      className={`fixed inset-0 z-50 flex items-center justify-center transition-colors duration-200 ${
+        isAdjusting
+          ? 'bg-transparent backdrop-blur-none'
+          : 'bg-[#061412]/60 backdrop-blur-[2px]'
+      } ${isLandscape ? 'p-1.5' : 'p-3'}`}
       onClick={onClose}
     >
       <section
@@ -301,7 +321,9 @@ export function AslahSettingsModal({
         aria-modal="true"
         aria-label="تنظیمات کتاب"
         onClick={(e) => e.stopPropagation()}
-        className={`flex w-full flex-col overflow-hidden bg-white text-right text-[#143934] shadow-2xl ${
+        className={`flex w-full flex-col overflow-hidden bg-white text-right text-[#143934] shadow-2xl transition-opacity duration-200 ${
+          isAdjusting ? 'opacity-20' : 'opacity-100'
+        } ${
           isLandscape
             ? 'h-[95%] max-h-[95%] max-w-3xl rounded-xl'
             : 'max-h-[88%] max-w-md rounded-2xl'
@@ -319,7 +341,10 @@ export function AslahSettingsModal({
           <div className="flex items-center gap-1.5">
             <button
               type="button"
-              onClick={() => onChange({ ...DEFAULT_ASLAH_SETTINGS })}
+              onClick={() => {
+                flashPeekBehind();
+                onChange({ ...DEFAULT_ASLAH_SETTINGS });
+              }}
               className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-lg px-2 text-[11px] font-medium text-[#35625b] hover:bg-[#edf4f2]"
             >
               <RotateCcw className="h-3 w-3" aria-hidden="true" />
@@ -444,8 +469,22 @@ export function AslahSettingsModal({
                 ) : null}
               </SectionCard>
 
-              {/* جهت نمایش صفحه (عمودی / افقی) */}
-              <div className="flex items-center justify-between gap-2 rounded-2xl border border-[#b9cec8] bg-white px-3.5 py-2.5 shadow-sm">
+              {/* جهت نمایش صفحه (دکمه واحد سوئیچ عمودی / افقی) */}
+              <button
+                type="button"
+                onClick={() => {
+                  flashPeekBehind();
+                  onOrientationChange(
+                    orientation === 'portrait' ? 'landscape' : 'portrait'
+                  );
+                }}
+                aria-label={
+                  orientation === 'portrait'
+                    ? 'تغییر جهت صفحه به افقی'
+                    : 'تغییر جهت صفحه به عمودی'
+                }
+                className="flex w-full cursor-pointer items-center justify-between gap-2 rounded-2xl border border-[#b9cec8] bg-white px-3.5 py-2.5 shadow-sm transition-colors hover:bg-[#f4f9f7]"
+              >
                 <div className="flex items-center gap-2 text-xs font-bold text-[#143934]">
                   <span className="inline-flex h-6 w-6 items-center justify-center rounded-md bg-[#163d38]/10 text-[#163d38]">
                     <Smartphone
@@ -457,45 +496,38 @@ export function AslahSettingsModal({
                   </span>
                   <span>جهت صفحه</span>
                 </div>
-                <div className="grid w-36 grid-cols-2 gap-1 rounded-lg bg-[#e2efec] p-0.5">
-                  <button
-                    type="button"
-                    aria-pressed={orientation === 'portrait'}
-                    onClick={() => onOrientationChange('portrait')}
-                    className={`h-7 cursor-pointer rounded-md text-[11px] font-semibold transition-colors ${
-                      orientation === 'portrait'
-                        ? 'bg-[#163d38] text-white'
-                        : 'text-[#35625b] hover:text-[#143934]'
-                    }`}
-                  >
-                    عمودی
-                  </button>
-                  <button
-                    type="button"
-                    aria-pressed={orientation === 'landscape'}
-                    onClick={() => onOrientationChange('landscape')}
-                    className={`h-7 cursor-pointer rounded-md text-[11px] font-semibold transition-colors ${
-                      orientation === 'landscape'
-                        ? 'bg-[#163d38] text-white'
-                        : 'text-[#35625b] hover:text-[#143934]'
-                    }`}
-                  >
-                    افقی
-                  </button>
-                </div>
-              </div>
+                <span className="inline-flex h-7 items-center rounded-lg bg-[#163d38] px-3 text-[11px] font-semibold text-white">
+                  {orientation === 'landscape' ? 'افقی' : 'عمودی'}
+                </span>
+              </button>
 
               {/* متن و چیدمان */}
               <SectionCard
                 icon={<Type className="h-3.5 w-3.5" aria-hidden="true" />}
                 title="متن و چیدمان"
               >
-                {/* فونت */}
+                {/* فونت و دکمه Bold */}
                 <div className="space-y-1.5">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-semibold text-[#143934]">
-                      فونت
-                    </span>
+                    <div className="flex items-center gap-2">
+                      <span className="text-xs font-semibold text-[#143934]">
+                        فونت
+                      </span>
+                      <button
+                        type="button"
+                        aria-pressed={settings.isBold}
+                        aria-label="ضخیم کردن متن"
+                        title="ضخیم (Bold)"
+                        onClick={() => update({ isBold: !settings.isBold })}
+                        className={`inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-md border text-xs font-extrabold transition-colors ${
+                          settings.isBold
+                            ? 'border-[#163d38] bg-[#163d38] text-white'
+                            : 'border-[#b9d2cb] bg-white text-[#143934] hover:bg-[#e8f2ef]'
+                        }`}
+                      >
+                        B
+                      </button>
+                    </div>
                     <button
                       type="button"
                       disabled={busyFont}
@@ -652,26 +684,7 @@ export function AslahSettingsModal({
                 icon={<Volume2 className="h-3.5 w-3.5" aria-hidden="true" />}
                 title="صوت و پخش"
               >
-                {micPerm !== 'unsupported' && (
-                  <button
-                    type="button"
-                    disabled={busyMic}
-                    onClick={async () => {
-                      setBusyMic(true);
-                      try {
-                        await onRequestMicPermission();
-                      } finally {
-                        setBusyMic(false);
-                      }
-                    }}
-                    className="inline-flex h-8 w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-[#b9d2cb] bg-white px-3 text-[11.5px] font-semibold text-[#143934] transition-colors hover:bg-[#e8f2ef] disabled:opacity-60"
-                  >
-                    <Mic className="h-3.5 w-3.5 text-[#2b5851]" aria-hidden="true" />
-                    <span>درخواست دسترسی میکروفون</span>
-                  </button>
-                )}
-
-                <div className="space-y-1.5 border-t border-[#e3eeeb] pt-2">
+                <div className="space-y-1.5">
                   <span className="block text-xs font-semibold text-[#143934]">
                     تنظیمات پخش روی آیکون صوت
                   </span>
