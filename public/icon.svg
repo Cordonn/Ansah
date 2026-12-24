@@ -1,33 +1,4 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
-  <!-- پس‌زمینه سرمه‌ای -->
-  <rect width="512" height="512" rx="108" fill="#0d1e4a"/>
-  <!-- قاب ظریف طلایی داخلی -->
-  <rect x="26" y="26" width="460" height="460" rx="86" fill="none" stroke="#d8b44c" stroke-width="2" stroke-opacity="0.35"/>
-
-  <!-- نخل زرشکی با دورخط طلایی -->
-  <g stroke="#d8b44c" stroke-width="5.5" stroke-linejoin="round" stroke-linecap="round" fill="#8f1637">
-    <!-- تنه نخل -->
-    <path d="M 232 426 Q 240 342 246 270 Q 250 225 256 198 L 266 198 Q 266 232 270 278 Q 276 346 286 426 Z"/>
-    <!-- خطوط بندهای ظریف طلایی روی تنه -->
-    <path d="M 244 260 L 268 256" fill="none" stroke-width="3.2"/>
-    <path d="M 242 292 L 271 287" fill="none" stroke-width="3.2"/>
-    <path d="M 239 326 L 275 320" fill="none" stroke-width="3.2"/>
-    <path d="M 237 360 L 279 354" fill="none" stroke-width="3.2"/>
-    <path d="M 234 394 L 283 388" fill="none" stroke-width="3.2"/>
-
-    <!-- شاخه‌های راست -->
-    <path d="M 262 196 Q 320 156 410 198 Q 350 188 266 210 Z"/>
-    <path d="M 262 194 Q 312 114 398 118 Q 344 142 268 202 Z"/>
-    <path d="M 260 192 Q 288 102 342 74 Q 312 122 266 198 Z"/>
-    <path d="M 264 202 Q 332 192 384 256 Q 328 224 266 212 Z"/>
-
-    <!-- شاخه‌های چپ -->
-    <path d="M 254 196 Q 196 156 106 198 Q 166 188 250 210 Z"/>
-    <path d="M 254 194 Q 204 114 118 118 Q 172 142 248 202 Z"/>
-    <path d="M 256 192 Q 228 102 174 74 Q 204 122 250 198 Z"/>
-    <path d="M 252 202 Q 184 192 132 256 Q 188 224 250 212 Z"/>
-
-    <!-- تاج مرکزی -->
-    <path d="M 258 192 Q 242 122 258 68 Q 274 122 258 192 Z"/>
-  </g>
+  <rect width="512" height="512" fill="#500618" />
+  <image href="/icon-512.png" x="0" y="0" width="512" height="512" preserveAspectRatio="xMidYMid meet" />
 </svg>

@@ -301,9 +301,9 @@ export function TopicMenu({
 
           <div className="flex items-center justify-center gap-2.5">
             <img
-              src="/icon.svg"
+              src="/icon-192.png"
               alt="نشان انسه"
-              className="h-11 w-11 rounded-xl border border-[#d8b44c]/65 shadow-md shadow-[#08153d]/45 sm:h-12 sm:w-12"
+              className="h-11 w-11 rounded-xl border border-[#d8b44c]/65 object-cover shadow-md shadow-[#08153d]/45 sm:h-12 sm:w-12"
             />
             <div className="text-right">
               <h1 className="font-arabic text-2xl font-bold leading-tight text-white sm:text-3xl">
