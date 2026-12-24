@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
 import {
-  Check,
   Palette,
   Plus,
   RotateCcw,
@@ -197,12 +196,10 @@ export function AslahSettingsModal({
     null
   );
 
-  // ۵ خانه ثابت حالت‌های ذخیره‌شده درست در سربرگ جلوی «تنظیمات اصلح»
+  // ۵ خانه ثابت حالت‌های ذخیره‌شده به‌صورت آیکون کوچک گوشی عمودی/افقی با رنگ فونت داخل آن
   const [slots, setSlots] = useState<(AslahPreset | null)[]>(() =>
     loadAslahPresetSlots()
   );
-  const [namingSlotIdx, setNamingSlotIdx] = useState<number | null>(null);
-  const [presetNameDraft, setPresetNameDraft] = useState('');
   const [activePresetId, setActivePresetId] = useState<string | null>(null);
   const [deleteModeSlotIdx, setDeleteModeSlotIdx] = useState<number | null>(
     null
@@ -223,10 +220,7 @@ export function AslahSettingsModal({
     });
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        if (namingSlotIdx !== null) {
-          setNamingSlotIdx(null);
-          setPresetNameDraft('');
-        } else if (deleteModeSlotIdx !== null) {
+        if (deleteModeSlotIdx !== null) {
           setDeleteModeSlotIdx(null);
         } else {
           onClose();
@@ -235,7 +229,7 @@ export function AslahSettingsModal({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [deleteModeSlotIdx, namingSlotIdx, onClose]);
+  }, [deleteModeSlotIdx, onClose]);
 
   useEffect(() => {
     return () => {
@@ -281,29 +275,28 @@ export function AslahSettingsModal({
     }, 420);
   };
 
-  const handleConfirmSaveSlot = () => {
-    if (namingSlotIdx === null) return;
-    const cleanName = presetNameDraft.trim();
-    if (!cleanName) return;
+  const handleSaveSlot = (slotIdx: number) => {
     const nextPreset: AslahPreset = {
       id: `ap_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-      slotIndex: namingSlotIdx,
-      name: cleanName,
+      slotIndex: slotIdx,
+      name: '',
+      orientation,
       settings: { ...settings },
       createdAt: Date.now(),
     };
     const nextSlots = [...slots];
-    nextSlots[namingSlotIdx] = nextPreset;
+    nextSlots[slotIdx] = nextPreset;
     setSlots(nextSlots);
     saveAslahPresetSlots(nextSlots);
     setActivePresetId(nextPreset.id);
     setDeleteModeSlotIdx(null);
-    setNamingSlotIdx(null);
-    setPresetNameDraft('');
   };
 
   const handleApplyPreset = (preset: AslahPreset) => {
     flashPeekBehind();
+    if (preset.orientation) {
+      onOrientationChange(preset.orientation);
+    }
     onChange({ ...DEFAULT_ASLAH_SETTINGS, ...preset.settings });
     setActivePresetId(preset.id);
   };
@@ -375,194 +368,169 @@ export function AslahSettingsModal({
         isAdjusting
           ? 'bg-transparent backdrop-blur-none'
           : 'bg-[#061412]/60 backdrop-blur-[2px]'
-      } ${isLandscape ? 'p-1.5' : 'p-3'}`}
+      } ${isLandscape ? 'p-4' : 'p-5'}`}
       onClick={onClose}
     >
-      <section
-        role="dialog"
-        aria-modal="true"
-        aria-label="تنظیمات کتاب"
-        style={{ fontFamily: DEFAULT_PERSIAN_FONT_STACK }}
-        onClick={(e) => {
-          e.stopPropagation();
-          if (deleteModeSlotIdx !== null) {
-            setDeleteModeSlotIdx(null);
-          }
-        }}
-        className={`flex w-full flex-col overflow-hidden bg-white text-right text-[#143934] shadow-2xl transition-opacity duration-200 ${
-          isAdjusting ? 'opacity-20' : 'opacity-100'
-        } ${
+      {/* ظرف نسبی برای قرار دادن دکمه ضربدر دایره‌ای کمی بیرون‌زده از لبه پنل */}
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className={`relative flex w-full flex-col ${
           isLandscape
-            ? 'h-[95%] max-h-[95%] max-w-4xl rounded-xl'
-            : 'max-h-[90%] max-w-lg rounded-2xl'
+            ? 'h-[92%] max-h-[92%] max-w-4xl'
+            : 'max-h-[86%] max-w-lg'
         }`}
       >
-        {/* سربرگ با ۵ خانه ذخیره کوچک جلوی «تنظیمات اصلح» */}
-        <header
-          className={`shrink-0 border-b border-[#d5e4e0] bg-[#fcfefd] ${
-            isLandscape ? 'px-3.5 py-2' : 'px-4 py-2.5'
-          }`}
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="بستن تنظیمات"
+          title="بستن"
+          className="absolute -top-3.5 -left-3.5 z-20 inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-full border-2 border-[#163d38]/30 bg-white text-[#143934] shadow-xl transition-transform hover:scale-105 hover:bg-[#edf5f3] active:scale-95"
         >
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex min-w-0 flex-wrap items-center gap-2">
-              <h2 className="shrink-0 text-base font-bold text-[#143934]">
-                تنظیمات اصلح
-              </h2>
+          <X className="h-5 w-5 stroke-[2.5]" aria-hidden="true" />
+        </button>
 
-              {/* ۵ خانه ثابت تنظیمات ذخیره‌شده */}
-              <div
-                aria-label="حالت‌های ذخیره‌شده"
-                className="flex flex-wrap items-center gap-1.5"
-                onClick={(e) => e.stopPropagation()}
-              >
-                {Array.from({ length: MAX_ASLAH_PRESETS }, (_, idx) => {
-                  const preset = slots[idx] ?? null;
-                  if (!preset) {
-                    const isNaming = namingSlotIdx === idx;
+        <section
+          role="dialog"
+          aria-modal="true"
+          aria-label="تنظیمات کتاب"
+          style={{ fontFamily: DEFAULT_PERSIAN_FONT_STACK }}
+          onClick={() => {
+            if (deleteModeSlotIdx !== null) {
+              setDeleteModeSlotIdx(null);
+            }
+          }}
+          className={`flex min-h-0 flex-1 flex-col overflow-hidden bg-white text-right text-[#143934] shadow-2xl transition-opacity duration-200 ${
+            isAdjusting ? 'opacity-20' : 'opacity-100'
+          } ${isLandscape ? 'rounded-xl' : 'rounded-2xl'}`}
+        >
+          {/* سربرگ با ۵ آیکون خیلی کوچک و جمع‌وجور گوشی در یک سطر */}
+          <header
+            className={`shrink-0 border-b border-[#d5e4e0] bg-[#fcfefd] ${
+              isLandscape ? 'px-3 py-1.5' : 'px-3 py-2'
+            }`}
+          >
+            <div className="flex flex-nowrap items-center justify-between gap-2">
+              <div className="flex min-w-0 flex-nowrap items-center gap-2">
+                <h2 className="shrink-0 whitespace-nowrap text-sm font-bold text-[#143934] sm:text-base">
+                  تنظیمات اصلح
+                </h2>
+
+                {/* ۵ خانه خیلی کوچک همه در یک سطر: آیکون گوشی عمودی/افقی با رنگ فونت داخل آن */}
+                <div
+                  aria-label="حالت‌های ذخیره‌شده"
+                  className="flex shrink-0 flex-nowrap items-center gap-1"
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  {Array.from({ length: MAX_ASLAH_PRESETS }, (_, idx) => {
+                    const preset = slots[idx] ?? null;
+                    if (!preset) {
+                      return (
+                        <button
+                          key={`empty-${idx}`}
+                          type="button"
+                          onClick={() => handleSaveSlot(idx)}
+                          aria-label={`ذخیره در خانه ${toPersianDigits(idx + 1)}`}
+                          title="ذخیره حالت فعلی"
+                          className="inline-flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-md border border-dashed border-[#8db0a7] bg-[#f4f9f7] text-[#35625b] transition-colors hover:border-[#163d38] hover:bg-[#e8f2ef]"
+                        >
+                          <Plus className="h-3 w-3 stroke-[2.5]" aria-hidden="true" />
+                        </button>
+                      );
+                    }
+
+                    const isActive = activePresetId === preset.id;
+                    const showDeleteX = deleteModeSlotIdx === idx;
+                    const isSavedLandscape = preset.orientation === 'landscape';
+                    const fontColor = preset.settings.textColor || '#1f1c18';
+                    const bgColor = preset.settings.bgColor || '#f8f5ee';
+
                     return (
-                      <button
-                        key={`empty-${idx}`}
-                        type="button"
-                        onClick={() => {
-                          setDeleteModeSlotIdx(null);
-                          setNamingSlotIdx(idx);
-                          setPresetNameDraft('');
-                        }}
-                        aria-label={`ذخیره در خانه ${toPersianDigits(idx + 1)}`}
-                        title="افزودن حالت جدید"
-                        className={`inline-flex h-7 min-w-7 cursor-pointer items-center justify-center rounded-lg border border-dashed px-1.5 text-xs font-bold transition-colors ${
-                          isNaming
-                            ? 'border-[#163d38] bg-[#e6f1ee] text-[#143934]'
-                            : 'border-[#8db0a7] bg-[#f4f9f7] text-[#35625b] hover:border-[#163d38] hover:bg-[#e8f2ef]'
-                        }`}
+                      <div
+                        key={preset.id}
+                        className="relative inline-flex shrink-0 items-center"
                       >
-                        <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                      </button>
-                    );
-                  }
-
-                  const isActive = activePresetId === preset.id;
-                  const showDeleteX = deleteModeSlotIdx === idx;
-                  return (
-                    <div
-                      key={preset.id}
-                      className="relative inline-flex items-center gap-0.5"
-                    >
-                      <button
-                        type="button"
-                        onPointerDown={() => startSlotHold(idx)}
-                        onPointerUp={clearHoldTimer}
-                        onPointerLeave={clearHoldTimer}
-                        onPointerCancel={clearHoldTimer}
-                        onContextMenu={(e) => {
-                          e.preventDefault();
-                          setDeleteModeSlotIdx(idx);
-                        }}
-                        onClick={() => {
-                          if (holdTriggeredRef.current) {
-                            holdTriggeredRef.current = false;
-                            return;
-                          }
-                          if (showDeleteX) {
-                            setDeleteModeSlotIdx(null);
-                            return;
-                          }
-                          handleApplyPreset(preset);
-                        }}
-                        title={`${preset.name} (برای نمایش ضربدر حذف، نگه دارید)`}
-                        className={`inline-flex h-7 max-w-[92px] cursor-pointer select-none items-center rounded-lg border px-2 text-xs font-semibold transition-colors ${
-                          isActive
-                            ? 'border-[#163d38] bg-[#163d38] text-white'
-                            : 'border-[#9ebcb4] bg-[#edf5f3] text-[#143934] hover:border-[#163d38]'
-                        }`}
-                      >
-                        <span className="truncate">{preset.name}</span>
-                      </button>
-
-                      {showDeleteX && (
                         <button
                           type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            handleDeleteSlot(idx);
+                          onPointerDown={() => startSlotHold(idx)}
+                          onPointerUp={clearHoldTimer}
+                          onPointerLeave={clearHoldTimer}
+                          onPointerCancel={clearHoldTimer}
+                          onContextMenu={(e) => {
+                            e.preventDefault();
+                            setDeleteModeSlotIdx(idx);
                           }}
-                          aria-label={`حذف ${preset.name}`}
-                          title="حذف ذخیره"
-                          className="inline-flex h-5 w-5 shrink-0 cursor-pointer items-center justify-center rounded-full bg-[#b91c1c] text-white shadow-sm hover:bg-[#991b1b]"
+                          onClick={() => {
+                            if (holdTriggeredRef.current) {
+                              holdTriggeredRef.current = false;
+                              return;
+                            }
+                            if (showDeleteX) {
+                              setDeleteModeSlotIdx(null);
+                              return;
+                            }
+                            handleApplyPreset(preset);
+                          }}
+                          aria-label={`اعمال حالت ${toPersianDigits(idx + 1)} (${
+                            isSavedLandscape ? 'افقی' : 'عمودی'
+                          })`}
+                          title={`${
+                            isSavedLandscape ? 'افقی' : 'عمودی'
+                          } (برای حذف نگه دارید)`}
+                          className={`inline-flex h-6 w-6 cursor-pointer select-none items-center justify-center rounded-md border transition-transform active:scale-95 ${
+                            isActive
+                              ? 'border-[#163d38] bg-[#dcebe6] ring-1 ring-[#163d38]/40'
+                              : 'border-[#c3d9d3] bg-white hover:border-[#163d38]/60'
+                          }`}
                         >
-                          <X className="h-3 w-3 stroke-[2.75]" aria-hidden="true" />
+                          {/* شبح کوچک گوشی عمودی یا افقی با داخل پرشده از رنگ فونت */}
+                          <span
+                            aria-hidden="true"
+                            style={{
+                              backgroundColor: fontColor,
+                              borderColor: bgColor,
+                            }}
+                            className={`block rounded-[2px] border-[1.5px] shadow-[0_0_0_1px_rgba(20,57,52,0.45)] ${
+                              isSavedLandscape
+                                ? 'h-[10px] w-[15px]'
+                                : 'h-[15px] w-[10px]'
+                            }`}
+                          />
                         </button>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
 
-            <div className="flex shrink-0 items-center gap-1.5">
+                        {showDeleteX && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleDeleteSlot(idx);
+                            }}
+                            aria-label="حذف ذخیره"
+                            title="حذف ذخیره"
+                            className="absolute -top-1.5 -right-1.5 z-10 inline-flex h-3.5 w-3.5 cursor-pointer items-center justify-center rounded-full bg-[#b91c1c] text-white shadow-sm ring-1 ring-white hover:bg-[#991b1b]"
+                          >
+                            <X className="h-2.5 w-2.5 stroke-[3]" aria-hidden="true" />
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
               <button
                 type="button"
                 onClick={() => {
                   flashPeekBehind();
                   onChange({ ...DEFAULT_ASLAH_SETTINGS });
                 }}
-                className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-lg px-2.5 text-xs font-semibold text-[#35625b] hover:bg-[#edf4f2]"
+                className="inline-flex h-7 shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-lg px-2 text-xs font-semibold text-[#35625b] hover:bg-[#edf4f2]"
               >
                 <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>پیش‌فرض</span>
               </button>
-              <button
-                type="button"
-                onClick={onClose}
-                aria-label="بستن تنظیمات"
-                className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg border border-[#d5e4e0] text-[#35625b] hover:bg-[#edf4f2]"
-              >
-                <X className="h-4.5 w-4.5" aria-hidden="true" />
-              </button>
             </div>
-          </div>
-
-          {/* فرم نام‌گذاری فقط وقتی روی + یک خانه خالی زده شود باز می‌شود */}
-          {namingSlotIdx !== null && (
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                handleConfirmSaveSlot();
-              }}
-              onClick={(e) => e.stopPropagation()}
-              className="mt-2 flex items-center gap-1.5 rounded-xl border border-[#b9cec8] bg-[#f4f9f7] p-1.5"
-            >
-              <input
-                type="text"
-                autoFocus
-                maxLength={24}
-                value={presetNameDraft}
-                onChange={(e) => setPresetNameDraft(e.target.value)}
-                placeholder={`نام خانه ${toPersianDigits(namingSlotIdx + 1)} را بنویسید...`}
-                className="h-8 flex-1 min-w-0 rounded-lg border border-[#163d38]/40 bg-white px-2.5 text-sm text-[#143934] placeholder:text-[#7c9c96] focus:border-[#163d38] focus:outline-none"
-              />
-              <button
-                type="submit"
-                disabled={!presetNameDraft.trim()}
-                aria-label="ذخیره"
-                className="inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg bg-[#163d38] text-white disabled:opacity-40"
-              >
-                <Check className="h-4 w-4" aria-hidden="true" />
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setNamingSlotIdx(null);
-                  setPresetNameDraft('');
-                }}
-                aria-label="انصراف"
-                className="inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-[#c3d9d3] bg-white text-[#35625b] hover:bg-[#edf4f2]"
-              >
-                <X className="h-4 w-4" aria-hidden="true" />
-              </button>
-            </form>
-          )}
-        </header>
+          </header>
 
         {/* بدنه مرتب با فونت فارسی ساده و بزرگ‌تر */}
         <div
@@ -1042,7 +1010,8 @@ export function AslahSettingsModal({
             </div>
           </div>
         </div>
-      </section>
+        </section>
+      </div>
     </div>
   );
 }

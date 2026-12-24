@@ -346,6 +346,7 @@ export interface AslahPreset {
   id: string;
   slotIndex?: number;
   name: string;
+  orientation?: 'portrait' | 'landscape';
   settings: AslahSettings;
   createdAt: number;
 }
@@ -360,7 +361,6 @@ export function loadAslahPresetSlots(): (AslahPreset | null)[] {
     if (!raw) return slots;
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed)) return slots;
-    // اگر قبلاً به‌صورت آرایه ۵خانه‌ای با null ذخیره شده باشد یا لیست ساده قدیمی باشد
     let nextFree = 0;
     for (let i = 0; i < parsed.length; i++) {
       const p = parsed[i] as Partial<AslahPreset> | null;
@@ -368,11 +368,16 @@ export function loadAslahPresetSlots(): (AslahPreset | null)[] {
         p &&
         typeof p === 'object' &&
         typeof p.id === 'string' &&
-        typeof p.name === 'string' &&
-        p.name.trim().length > 0 &&
         p.settings &&
         typeof p.settings === 'object'
       ) {
+        const entry: AslahPreset = {
+          id: p.id,
+          name: typeof p.name === 'string' ? p.name : '',
+          orientation: p.orientation === 'landscape' ? 'landscape' : 'portrait',
+          settings: { ...DEFAULT_ASLAH_SETTINGS, ...p.settings },
+          createdAt: typeof p.createdAt === 'number' ? p.createdAt : Date.now(),
+        };
         const requestedSlot =
           typeof p.slotIndex === 'number' &&
           p.slotIndex >= 0 &&
@@ -382,25 +387,13 @@ export function loadAslahPresetSlots(): (AslahPreset | null)[] {
               ? i
               : -1;
         if (requestedSlot >= 0 && slots[requestedSlot] === null) {
-          slots[requestedSlot] = {
-            id: p.id,
-            slotIndex: requestedSlot,
-            name: p.name,
-            settings: { ...DEFAULT_ASLAH_SETTINGS, ...p.settings },
-            createdAt: typeof p.createdAt === 'number' ? p.createdAt : Date.now(),
-          };
+          slots[requestedSlot] = { ...entry, slotIndex: requestedSlot };
         } else {
           while (nextFree < MAX_ASLAH_PRESETS && slots[nextFree] !== null) {
             nextFree++;
           }
           if (nextFree < MAX_ASLAH_PRESETS) {
-            slots[nextFree] = {
-              id: p.id,
-              slotIndex: nextFree,
-              name: p.name,
-              settings: { ...DEFAULT_ASLAH_SETTINGS, ...p.settings },
-              createdAt: typeof p.createdAt === 'number' ? p.createdAt : Date.now(),
-            };
+            slots[nextFree] = { ...entry, slotIndex: nextFree };
           }
         }
       }

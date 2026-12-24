@@ -5,7 +5,6 @@ import {
   Bookmark,
   Check,
   GripHorizontal,
-  History,
   Lock,
   MapPin,
   Mic,
@@ -131,7 +130,6 @@ export function AslahReaderView({
   const isDarkBg = isDarkHexColor(settings.bgColor);
 
   const [showSettings, setShowSettings] = useState(false);
-  const [showLocMenu, setShowLocMenu] = useState(false);
   const [draftBookmark, setDraftBookmark] = useState<DraftBookmarkBand | null>(null);
   const [bookmarkAnchorsY, setBookmarkAnchorsY] = useState<Record<string, number>>({});
   const [pulsingBookmarkId, setPulsingBookmarkId] = useState<string | null>(null);
@@ -1199,7 +1197,6 @@ export function AslahReaderView({
 
   // باز کردن تراز گرادیانی برای ثبت نشانک جدید در دفتر یادداشت اصلح
   const handleOpenDraftBookmark = () => {
-    setShowLocMenu(false);
     const vp = viewportRef.current;
     if (!vp) return;
     const cam = cameraRef.current;
@@ -1435,74 +1432,57 @@ export function AslahReaderView({
         </button>
       </div>
 
-      {/* دکمه دایره‌ای ترکیبی مکان و دفتر یادداشت (بالا چپ) */}
+      {/* دکمه‌های مستقیم کوچک مکان و دفتر یادداشت داخل کپسول دایره‌ای (بالا چپ) */}
       <div
         data-aslah-control="true"
-        className="absolute top-2.5 left-2.5 z-30"
+        dir="ltr"
+        className={`absolute top-2.5 left-2.5 z-30 inline-flex items-center gap-0.5 rounded-full border p-0.5 shadow-sm backdrop-blur-[3px] ${
+          isDarkBg
+            ? 'border-white/25 bg-black/30 text-white/85'
+            : 'border-[#143934]/15 bg-white/80 text-[#143934]'
+        }`}
       >
+        <button
+          type="button"
+          disabled={!savedPosition}
+          onClick={(e) => {
+            e.stopPropagation();
+            handleJumpToLastPosition();
+          }}
+          aria-label="رفتن به آخرین موقعیت"
+          title={
+            savedPosition
+              ? 'رفتن به آخرین موقعیت'
+              : 'هنوز موقعیتی ثبت نشده است'
+          }
+          className={`inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full transition-colors disabled:cursor-default disabled:opacity-30 ${
+            isDarkBg ? 'hover:bg-white/15' : 'hover:bg-[#e3efec]'
+          }`}
+        >
+          <MapPin className="h-4 w-4" aria-hidden="true" />
+        </button>
+
+        <span
+          aria-hidden="true"
+          className={`h-4 w-px ${isDarkBg ? 'bg-white/20' : 'bg-[#143934]/15'}`}
+        />
+
         <button
           type="button"
           onClick={(e) => {
             e.stopPropagation();
-            setShowLocMenu((prev) => !prev);
+            handleOpenDraftBookmark();
           }}
-          aria-expanded={showLocMenu}
-          aria-label="موقعیت و دفتر یادداشت"
-          title="پرش به موقعیت یا ثبت نشانک"
-          className={`inline-flex h-9 w-14 cursor-pointer items-center justify-center gap-1 rounded-full border shadow-sm backdrop-blur-[3px] transition-colors ${
-            showLocMenu
-              ? isDarkBg
-                ? 'border-white/50 bg-white/95 text-[#143934]'
-                : 'border-[#163d38]/40 bg-[#163d38] text-white'
-              : isDarkBg
-                ? 'border-white/25 bg-black/30 text-white/85 hover:bg-black/50'
-                : 'border-[#143934]/15 bg-white/80 text-[#143934] hover:bg-white'
+          aria-label="ثبت نشانک با دفتر یادداشت"
+          title="ثبت نشانک (دفتر یادداشت)"
+          className={`inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full transition-colors ${
+            isDarkBg
+              ? 'text-pink-300 hover:bg-white/15'
+              : 'text-[#be185d] hover:bg-[#fdf2f8]'
           }`}
         >
-          <MapPin className="h-3.5 w-3.5" aria-hidden="true" />
-          <NotebookPen className="h-3.5 w-3.5" aria-hidden="true" />
+          <NotebookPen className="h-4 w-4" aria-hidden="true" />
         </button>
-
-        {showLocMenu && (
-          <div
-            dir="rtl"
-            style={{ fontFamily: DEFAULT_PERSIAN_FONT_STACK }}
-            onClick={(e) => e.stopPropagation()}
-            className="mt-1.5 min-w-[196px] overflow-hidden rounded-2xl border border-[#b9cec8] bg-white/98 p-1.5 text-right text-[#143934] shadow-xl backdrop-blur-md"
-          >
-            <button
-              type="button"
-              disabled={!savedPosition}
-              onClick={() => {
-                setShowLocMenu(false);
-                handleJumpToLastPosition();
-              }}
-              className="flex w-full cursor-pointer items-center gap-2.5 rounded-xl px-3 py-2.5 text-sm font-semibold text-[#143934] transition-colors hover:bg-[#edf5f3] disabled:cursor-default disabled:opacity-40"
-            >
-              <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#e3efec] text-[#163d38]">
-                <History className="h-4 w-4" aria-hidden="true" />
-              </span>
-              <span>رفتن به آخرین موقعیت</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={handleOpenDraftBookmark}
-              className="mt-0.5 flex w-full cursor-pointer items-center gap-2.5 rounded-xl px-3 py-2.5 text-sm font-semibold text-[#143934] transition-colors hover:bg-[#fdf2f8]"
-            >
-              <span
-                style={{
-                  background:
-                    'linear-gradient(135deg, #f97316 0%, #ec4899 50%, #8b5cf6 100%)',
-                }}
-                className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-white shadow-xs"
-              >
-                <NotebookPen className="h-4 w-4" aria-hidden="true" />
-              </span>
-              <span>دفتر یادداشت (نشانک)</span>
-            </button>
-          </div>
-        )}
       </div>
 
       {micNotice && (
@@ -1519,9 +1499,6 @@ export function AslahReaderView({
         ref={viewportRef}
         onClick={(e) => {
           const target = e.target as HTMLElement | null;
-          if (showLocMenu && target && !target.closest('[data-aslah-control="true"]')) {
-            setShowLocMenu(false);
-          }
           if (selectedBookmarkId && target && !target.closest('[data-aslah-control="true"]')) {
             setSelectedBookmarkId(null);
           }
