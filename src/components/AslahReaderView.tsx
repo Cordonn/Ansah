@@ -63,6 +63,7 @@ interface CameraState {
 
 interface RecordingOverlay {
   anchorY: number;
+  freeWorldX?: number;
   paragraphIndex: number;
   offsetY: number;
 }
@@ -141,6 +142,7 @@ export function AslahReaderView({
   const holdActiveRef = useRef<{
     lx: number;
     ly: number;
+    worldX: number;
     worldY: number;
     pIdx: number;
     pOff: number;
@@ -644,6 +646,9 @@ export function AslahReaderView({
         paragraphIndex: meta.paragraphIndex,
         offsetY: meta.offsetY,
         fallbackY: meta.anchorY,
+        ...(typeof meta.freeWorldX === 'number'
+          ? { freeWorldX: Math.round(meta.freeWorldX) }
+          : {}),
         durationSec,
         color,
         hasThreshold: settings.thresholdEnabled,
@@ -754,11 +759,13 @@ export function AslahReaderView({
       panDragRef.current = { lastLx: p.lx, lastLy: p.ly, moved: false };
 
       const cam = cameraRef.current;
+      const worldX = (p.lx - cam.panX) / cam.zoom;
       const worldY = (p.ly - cam.panY) / cam.zoom;
       const anchor = resolveParagraphAnchor(worldY);
       holdActiveRef.current = {
         lx: p.lx,
         ly: p.ly,
+        worldX,
         worldY,
         pIdx: anchor.paragraphIndex,
         pOff: anchor.offsetY,
@@ -769,6 +776,9 @@ export function AslahReaderView({
         if (!holdActiveRef.current) return;
         const meta: RecordingOverlay = {
           anchorY: holdActiveRef.current.worldY,
+          ...(settings.audioFreePlacement
+            ? { freeWorldX: holdActiveRef.current.worldX }
+            : {}),
           paragraphIndex: holdActiveRef.current.pIdx,
           offsetY: holdActiveRef.current.pOff,
         };
@@ -901,11 +911,13 @@ export function AslahReaderView({
     mouseDownRef.current = { lastLx: p.lx, lastLy: p.ly, moved: false };
 
     const cam = cameraRef.current;
+    const worldX = (p.lx - cam.panX) / cam.zoom;
     const worldY = (p.ly - cam.panY) / cam.zoom;
     const anchor = resolveParagraphAnchor(worldY);
     holdActiveRef.current = {
       lx: p.lx,
       ly: p.ly,
+      worldX,
       worldY,
       pIdx: anchor.paragraphIndex,
       pOff: anchor.offsetY,
@@ -917,6 +929,9 @@ export function AslahReaderView({
       mouseDownRef.current = null;
       void startRecordingAt({
         anchorY: holdActiveRef.current.worldY,
+        ...(settings.audioFreePlacement
+          ? { freeWorldX: holdActiveRef.current.worldX }
+          : {}),
         paragraphIndex: holdActiveRef.current.pIdx,
         offsetY: holdActiveRef.current.pOff,
       });
@@ -1278,12 +1293,27 @@ export function AslahReaderView({
             }}
             className="absolute top-0 px-4 text-right"
           >
-            {/* نشانگر میکروفون کمرنگ + نبض ملایم هنگام ضبط (در فضای خالی بیرون متن) */}
+            {/* نشانگر میکروفون کمرنگ + نبض ملایم هنگام ضبط */}
             {recordingOverlay && (
               <div
                 aria-live="polite"
-                style={{ top: recordingOverlay.anchorY, left: '100%', marginLeft: '14px' }}
-                className="pointer-events-none absolute z-30 -translate-y-1/2"
+                style={
+                  typeof recordingOverlay.freeWorldX === 'number'
+                    ? {
+                        top: recordingOverlay.anchorY,
+                        left: `calc(50% + ${recordingOverlay.freeWorldX}px)`,
+                      }
+                    : {
+                        top: recordingOverlay.anchorY,
+                        left: '100%',
+                        marginLeft: `${settings.audioIconGapPx}px`,
+                      }
+                }
+                className={`pointer-events-none absolute z-30 ${
+                  typeof recordingOverlay.freeWorldX === 'number'
+                    ? '-translate-x-1/2 -translate-y-1/2'
+                    : '-translate-y-1/2'
+                }`}
               >
                 <div className="relative flex h-11 w-11 items-center justify-center">
                   <span
@@ -1421,28 +1451,41 @@ export function AslahReaderView({
                     </div>
                   )}
 
-                  {/* آیکون صوت پررنگ + کنترل‌ها با قابلیت تغییر اندازه (منوی شاخه‌ای در دوبار کلیک / افقی یا عمودی زیر آیکون در نمایش همیشگی) */}
+                  {/* آیکون صوت پررنگ + کنترل‌ها با قابلیت تغییر اندازه و فاصله از متن یا قرارگیری آزاد */}
+                  {(() => {
+                    const isFreePlaced = typeof note.freeWorldX === 'number';
+                    const isVerticalVisible =
+                      settings.playbackVisibility === 'visible' &&
+                      settings.playbackLayout === 'vertical';
+                    const widgetStyle: React.CSSProperties = isFreePlaced
+                      ? {
+                          top: centerY,
+                          left: `calc(50% + ${note.freeWorldX}px)`,
+                          transform: isVerticalVisible
+                            ? `translate(-50%, -18px) scale(${settings.audioControlsScale})`
+                            : `translate(-50%, -50%) scale(${settings.audioControlsScale})`,
+                          transformOrigin: isVerticalVisible
+                            ? 'center top'
+                            : 'center center',
+                        }
+                      : {
+                          top: centerY,
+                          left: '100%',
+                          marginLeft: `${settings.audioIconGapPx}px`,
+                          transform: isVerticalVisible
+                            ? `translateY(-18px) scale(${settings.audioControlsScale})`
+                            : `translateY(-50%) scale(${settings.audioControlsScale})`,
+                          transformOrigin: isVerticalVisible
+                            ? 'left top'
+                            : 'left center',
+                        };
+                    return (
                   <div
                     data-aslah-control="true"
                     dir="ltr"
-                    style={{
-                      top: centerY,
-                      left: '100%',
-                      marginLeft: '14px',
-                      transform:
-                        settings.playbackVisibility === 'visible' &&
-                        settings.playbackLayout === 'vertical'
-                          ? `translateY(-18px) scale(${settings.audioControlsScale})`
-                          : `translateY(-50%) scale(${settings.audioControlsScale})`,
-                      transformOrigin:
-                        settings.playbackVisibility === 'visible' &&
-                        settings.playbackLayout === 'vertical'
-                          ? 'left top'
-                          : 'left center',
-                    }}
+                    style={widgetStyle}
                     className={`absolute flex whitespace-nowrap ${
-                      settings.playbackVisibility === 'visible' &&
-                      settings.playbackLayout === 'vertical'
+                      isVerticalVisible
                         ? 'flex-col items-center gap-2'
                         : 'items-center gap-2'
                     } ${expandedNoteId === note.id ? 'z-30' : 'z-20'}`}
@@ -1689,6 +1732,8 @@ export function AslahReaderView({
                       </div>
                     )}
                   </div>
+                    );
+                  })()}
                 </div>
               );
             })}

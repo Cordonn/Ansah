@@ -40,6 +40,8 @@ export interface AslahVoiceNote {
   offsetY: number;
   /** مکانfallback بر حسب کل ارتفاع کانتینر (px) */
   fallbackY: number;
+  /** موقعیت افقی آزاد در بوم بی‌نهایت نسبت به مرکز متن (در صورت فعال بودن حالت قرارگیری آزاد) */
+  freeWorldX?: number;
   /** مدت ضبط به ثانیه */
   durationSec: number;
   /** رنگ اختصاصی خط تراز و هاله */
@@ -76,6 +78,10 @@ export interface AslahSettings {
   playbackLayout: AslahPlaybackLayout;
   /** اندازه آیکون و کنترل‌های صوت (0.6 تا 2.2) */
   audioControlsScale: number;
+  /** فاصله آیکون صوت از لبه متن (0 تا 260 px) */
+  audioIconGapPx: number;
+  /** قرارگیری آزاد آیکون صوت دقیقاً در محل نگه داشتن انگشت، بی‌توجه به متن */
+  audioFreePlacement: boolean;
   /** تعیین آستانه دوخطی هنگام ضبط و روی صوت */
   thresholdEnabled: boolean;
   /** طول خط تراز: هم‌اندازه عرض متن یا دستی از وسط */
@@ -131,6 +137,8 @@ export const DEFAULT_ASLAH_SETTINGS: AslahSettings = {
   playbackVisibility: 'hidden',
   playbackLayout: 'horizontal',
   audioControlsScale: 1,
+  audioIconGapPx: 14,
+  audioFreePlacement: false,
   thresholdEnabled: false,
   thresholdLengthMode: 'text-width',
   thresholdManualWidthPercent: 75,
@@ -255,6 +263,11 @@ export function loadAslahSettings(): AslahSettings {
         typeof p.audioControlsScale === 'number' && Number.isFinite(p.audioControlsScale)
           ? Math.min(2.2, Math.max(0.6, Number(p.audioControlsScale.toFixed(2))))
           : DEFAULT_ASLAH_SETTINGS.audioControlsScale,
+      audioIconGapPx:
+        typeof p.audioIconGapPx === 'number' && Number.isFinite(p.audioIconGapPx)
+          ? Math.min(260, Math.max(0, Math.round(p.audioIconGapPx)))
+          : DEFAULT_ASLAH_SETTINGS.audioIconGapPx,
+      audioFreePlacement: Boolean(p.audioFreePlacement),
       thresholdEnabled: Boolean(p.thresholdEnabled),
       thresholdLengthMode: p.thresholdLengthMode === 'manual' ? 'manual' : 'text-width',
       thresholdManualWidthPercent:

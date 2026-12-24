@@ -149,12 +149,14 @@ interface SectionCardProps {
 
 function SectionCard({ icon, title, children }: SectionCardProps) {
   return (
-    <section className="rounded-xl border border-[#dbe8e5] bg-[#f7faf9] p-3">
-      <h3 className="mb-2.5 flex items-center gap-1.5 border-b border-[#e3eeeb] pb-1.5 text-[11px] font-bold text-[#2b5851]">
-        {icon}
+    <section className="overflow-hidden rounded-2xl border border-[#b9cec8] bg-white shadow-sm">
+      <h3 className="flex items-center gap-2 border-b border-[#d0e1dc] bg-[#edf5f3] px-3.5 py-2 text-[11.5px] font-bold text-[#143934]">
+        <span className="inline-flex h-5 w-5 items-center justify-center rounded-md bg-[#163d38]/10 text-[#163d38]">
+          {icon}
+        </span>
         <span>{title}</span>
       </h3>
-      <div className="space-y-2.5">{children}</div>
+      <div className="space-y-2.5 p-3.5">{children}</div>
     </section>
   );
 }
@@ -283,31 +285,33 @@ export function AslahSettingsModal({
           </div>
         </header>
 
-        {/* بدنه مرتب و دسته‌بندی‌شده */}
+        {/* بدنه مرتب با جداسازی واضح بخش‌ها */}
         <div
           ref={scrollRef}
-          className={`flex-1 min-h-0 overflow-y-auto overscroll-contain ${scrollTouchClass} ${
-            isLandscape ? 'p-2.5 pb-6' : 'p-3 pb-7'
+          className={`flex-1 min-h-0 overflow-y-auto overscroll-contain bg-[#e6eeec] ${scrollTouchClass} ${
+            isLandscape ? 'p-3 pb-6' : 'p-3.5 pb-7'
           }`}
         >
           <div
             className={
               isLandscape
-                ? 'grid grid-cols-2 items-start gap-2.5'
-                : 'space-y-2.5'
+                ? 'grid grid-cols-2 items-start gap-3.5'
+                : 'space-y-3.5'
             }
           >
             {/* ستون اول: جهت صفحه، متن و رنگ‌ها */}
-            <div className="space-y-2.5">
+            <div className="space-y-3.5">
               {/* جهت نمایش صفحه (عمودی / افقی) */}
-              <div className="flex items-center justify-between gap-2 rounded-xl border border-[#dbe8e5] bg-[#f7faf9] px-3 py-2">
-                <div className="flex items-center gap-1.5 text-xs font-bold text-[#143934]">
-                  <Smartphone
-                    className={`h-4 w-4 text-[#2b5851] transition-transform duration-300 ${
-                      orientation === 'landscape' ? 'rotate-90' : ''
-                    }`}
-                    aria-hidden="true"
-                  />
+              <div className="flex items-center justify-between gap-2 rounded-2xl border border-[#b9cec8] bg-white px-3.5 py-2.5 shadow-sm">
+                <div className="flex items-center gap-2 text-xs font-bold text-[#143934]">
+                  <span className="inline-flex h-6 w-6 items-center justify-center rounded-md bg-[#163d38]/10 text-[#163d38]">
+                    <Smartphone
+                      className={`h-4 w-4 transition-transform duration-300 ${
+                        orientation === 'landscape' ? 'rotate-90' : ''
+                      }`}
+                      aria-hidden="true"
+                    />
+                  </span>
                   <span>جهت صفحه</span>
                 </div>
                 <div className="grid w-36 grid-cols-2 gap-1 rounded-lg bg-[#e2efec] p-0.5">
@@ -499,7 +503,7 @@ export function AslahSettingsModal({
             </div>
 
             {/* ستون دوم: ضبط صوت و ترازبندی */}
-            <div className="space-y-2.5">
+            <div className="space-y-3.5">
               {/* صوت و پخش */}
               <SectionCard
                 icon={<Volume2 className="h-3.5 w-3.5" aria-hidden="true" />}
@@ -599,6 +603,27 @@ export function AslahSettingsModal({
                     step={0.05}
                     value={settings.audioControlsScale}
                     onChange={(v) => update({ audioControlsScale: v })}
+                  />
+                </div>
+
+                <div className="border-t border-[#e3eeeb] pt-2">
+                  <SliderRow
+                    label="فاصله آیکون صوت از متن"
+                    valueLabel={`${toPersianDigits(settings.audioIconGapPx)}px`}
+                    min={0}
+                    max={260}
+                    step={2}
+                    value={settings.audioIconGapPx}
+                    onChange={(v) => update({ audioIconGapPx: v })}
+                  />
+                </div>
+
+                <div className="border-t border-[#e3eeeb] pt-2">
+                  <AslahToggle
+                    label="قرارگیری آزاد آیکون صوت"
+                    description="هر جا روی صفحه نگه دارید، بی‌توجه به متن دقیقاً همان‌جا ثبت می‌شود."
+                    checked={settings.audioFreePlacement}
+                    onChange={(next) => update({ audioFreePlacement: next })}
                   />
                 </div>
               </SectionCard>
