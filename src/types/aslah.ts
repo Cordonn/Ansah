@@ -1,6 +1,7 @@
 import { GitHubConfig } from '../data/topics';
 
 export type AslahPlaybackVisibility = 'visible' | 'hidden';
+export type AslahPlaybackLayout = 'horizontal' | 'vertical';
 export type AslahThresholdLengthMode = 'text-width' | 'manual';
 export type AslahThresholdColorMode = 'random' | 'manual';
 
@@ -71,6 +72,8 @@ export interface AslahSettings {
   lineWidthPercent: number;
   /** نمایش کنترل‌های پخش روی آیکون صوت یا پنهان (دوبار کلیک) */
   playbackVisibility: AslahPlaybackVisibility;
+  /** چیدمان دکمه‌های پخش در حالت نمایش همیشگی: افقی یا عمودی (زیر آیکون) */
+  playbackLayout: AslahPlaybackLayout;
   /** اندازه آیکون و کنترل‌های صوت (0.6 تا 2.2) */
   audioControlsScale: number;
   /** تعیین آستانه دوخطی هنگام ضبط و روی صوت */
@@ -126,6 +129,7 @@ export const DEFAULT_ASLAH_SETTINGS: AslahSettings = {
   lineHeight: 1.95,
   lineWidthPercent: 86,
   playbackVisibility: 'hidden',
+  playbackLayout: 'horizontal',
   audioControlsScale: 1,
   thresholdEnabled: false,
   thresholdLengthMode: 'text-width',
@@ -246,6 +250,7 @@ export function loadAslahSettings(): AslahSettings {
           ? Math.min(300, Math.max(38, Math.round(p.lineWidthPercent)))
           : DEFAULT_ASLAH_SETTINGS.lineWidthPercent,
       playbackVisibility: p.playbackVisibility === 'visible' ? 'visible' : 'hidden',
+      playbackLayout: p.playbackLayout === 'vertical' ? 'vertical' : 'horizontal',
       audioControlsScale:
         typeof p.audioControlsScale === 'number' && Number.isFinite(p.audioControlsScale)
           ? Math.min(2.2, Math.max(0.6, Number(p.audioControlsScale.toFixed(2))))

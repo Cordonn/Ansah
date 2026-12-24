@@ -795,16 +795,26 @@ export function AslahReaderView({
       prev.maxMove += distDelta + midDelta;
 
       const cam = cameraRef.current;
-      const ratio = dist / prev.lastDist;
-      const nextZoom = clampZoom(cam.zoom * ratio);
-      const worldX = (prev.lastMidLx - cam.panX) / cam.zoom;
-      const worldY = (prev.lastMidLy - cam.panY) / cam.zoom;
+      if (lockHorizontalRef.current) {
+        // در حالت قفل: فقط حرکت عمودی مجاز است (بدون چپ/راست و بدون زوم)
+        const midDy = midLy - prev.lastMidLy;
+        applyCameraImmediate({
+          zoom: cam.zoom,
+          panX: cam.panX,
+          panY: cam.panY + midDy,
+        });
+      } else {
+        const ratio = dist / prev.lastDist;
+        const nextZoom = clampZoom(cam.zoom * ratio);
+        const worldX = (prev.lastMidLx - cam.panX) / cam.zoom;
+        const worldY = (prev.lastMidLy - cam.panY) / cam.zoom;
 
-      applyCameraImmediate({
-        zoom: nextZoom,
-        panX: lockHorizontalRef.current ? cam.panX : midLx - worldX * nextZoom,
-        panY: midLy - worldY * nextZoom,
-      });
+        applyCameraImmediate({
+          zoom: nextZoom,
+          panX: midLx - worldX * nextZoom,
+          panY: midLy - worldY * nextZoom,
+        });
+      }
 
       prev.lastDist = dist;
       prev.lastMidLx = midLx;
@@ -966,19 +976,27 @@ export function AslahReaderView({
       e.preventDefault();
       cancelGlide();
       userInteractedRef.current = true;
-      const p = clientToLocal(e.clientX, e.clientY);
       const cam = cameraRef.current;
-      const factor = Math.exp(-e.deltaY * 0.0022);
-      const nextZoom = clampZoom(cam.zoom * factor);
-      const worldX = (p.lx - cam.panX) / cam.zoom;
-      const worldY = (p.ly - cam.panY) / cam.zoom;
+      if (lockHorizontalRef.current) {
+        // در حالت قفل: چرخ ماوس فقط بالا/پایین می‌برد و زوم غیرفعال است
+        applyCameraImmediate({
+          zoom: cam.zoom,
+          panX: cam.panX,
+          panY: cam.panY - e.deltaY,
+        });
+      } else {
+        const p = clientToLocal(e.clientX, e.clientY);
+        const factor = Math.exp(-e.deltaY * 0.0022);
+        const nextZoom = clampZoom(cam.zoom * factor);
+        const worldX = (p.lx - cam.panX) / cam.zoom;
+        const worldY = (p.ly - cam.panY) / cam.zoom;
 
-      const next: CameraState = {
-        zoom: nextZoom,
-        panX: lockHorizontalRef.current ? cam.panX : p.lx - worldX * nextZoom,
-        panY: p.ly - worldY * nextZoom,
-      };
-      applyCameraImmediate(next);
+        applyCameraImmediate({
+          zoom: nextZoom,
+          panX: p.lx - worldX * nextZoom,
+          panY: p.ly - worldY * nextZoom,
+        });
+      }
       scheduleDwellCheck();
     };
     vp.addEventListener('wheel', onWheel, { passive: false });
@@ -1168,13 +1186,13 @@ export function AslahReaderView({
           }}
           aria-label={
             horizontalLocked
-              ? 'باز کردن حرکت افقی (چپ و راست)'
-              : 'قفل کردن حرکت افقی (فقط بالا و پایین)'
+              ? 'باز کردن حرکت افقی و بزرگ‌نمایی'
+              : 'قفل کردن حرکت افقی و بزرگ‌نمایی (فقط بالا و پایین)'
           }
           title={
             horizontalLocked
-              ? 'حرکت افقی قفل است (فقط عمودی)'
-              : 'قفل کردن حرکت افقی'
+              ? 'قفل فعال: فقط بالا و پایین (بدون چپ/راست و زوم)'
+              : 'قفل افقی و زوم (فقط بالا و پایین)'
           }
           className={`inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full backdrop-blur-[2px] transition-colors ${
             horizontalLocked
@@ -1403,7 +1421,7 @@ export function AslahReaderView({
                     </div>
                   )}
 
-                  {/* آیکون صوت پررنگ + کنترل‌ها با قابلیت تغییر اندازه (منوی شاخه‌ای سه‌تایی در حالت دوبار کلیک) */}
+                  {/* آیکون صوت پررنگ + کنترل‌ها با قابلیت تغییر اندازه (منوی شاخه‌ای در دوبار کلیک / افقی یا عمودی زیر آیکون در نمایش همیشگی) */}
                   <div
                     data-aslah-control="true"
                     dir="ltr"
@@ -1411,12 +1429,23 @@ export function AslahReaderView({
                       top: centerY,
                       left: '100%',
                       marginLeft: '14px',
-                      transform: `translateY(-50%) scale(${settings.audioControlsScale})`,
-                      transformOrigin: 'left center',
+                      transform:
+                        settings.playbackVisibility === 'visible' &&
+                        settings.playbackLayout === 'vertical'
+                          ? `translateY(-18px) scale(${settings.audioControlsScale})`
+                          : `translateY(-50%) scale(${settings.audioControlsScale})`,
+                      transformOrigin:
+                        settings.playbackVisibility === 'visible' &&
+                        settings.playbackLayout === 'vertical'
+                          ? 'left top'
+                          : 'left center',
                     }}
-                    className={`absolute flex items-center gap-2 whitespace-nowrap ${
-                      expandedNoteId === note.id ? 'z-30' : 'z-20'
-                    }`}
+                    className={`absolute flex whitespace-nowrap ${
+                      settings.playbackVisibility === 'visible' &&
+                      settings.playbackLayout === 'vertical'
+                        ? 'flex-col items-center gap-2'
+                        : 'items-center gap-2'
+                    } ${expandedNoteId === note.id ? 'z-30' : 'z-20'}`}
                   >
                     <div className="relative h-9 w-9 shrink-0">
                       {/* منوی شاخه‌ای بالای آیکون صوت در حالت پنهان (دوبار کلیک) */}
@@ -1585,9 +1614,15 @@ export function AslahReaderView({
                       </button>
                     </div>
 
-                    {/* حالت همیشگی (روی آیکون صوت): کنترل‌ها در کنار آیکون در فضای خالی بیرون متن */}
+                    {/* حالت همیشگی (روی آیکون صوت): افقی کنار آیکون یا عمودی زیر آیکون */}
                     {settings.playbackVisibility === 'visible' && controlsVisible && (
-                      <div className="flex items-center gap-1.5 rounded-full bg-white/95 px-2 py-1 text-[#143934] shadow-lg ring-1 ring-black/15">
+                      <div
+                        className={`flex items-center gap-1.5 rounded-full bg-white/95 text-[#143934] shadow-lg ring-1 ring-black/15 ${
+                          settings.playbackLayout === 'vertical'
+                            ? 'flex-col px-1 py-2'
+                            : 'px-2 py-1'
+                        }`}
+                      >
                         <button
                           type="button"
                           onClick={(e) => {

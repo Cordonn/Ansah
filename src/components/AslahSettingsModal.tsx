@@ -554,6 +554,40 @@ export function AslahSettingsModal({
                       پنهان (دوبار کلیک)
                     </button>
                   </div>
+
+                  {settings.playbackVisibility === 'visible' && (
+                    <div className="pt-1.5">
+                      <span className="mb-1 block text-[11px] font-semibold text-[#35625b]">
+                        چیدمان دکمه‌ها
+                      </span>
+                      <div className="grid grid-cols-2 gap-1 rounded-lg bg-[#e2efec] p-0.5">
+                        <button
+                          type="button"
+                          onClick={() => update({ playbackLayout: 'horizontal' })}
+                          aria-pressed={settings.playbackLayout === 'horizontal'}
+                          className={`h-7 cursor-pointer rounded-md text-[11px] font-semibold transition-colors ${
+                            settings.playbackLayout === 'horizontal'
+                              ? 'bg-[#163d38] text-white'
+                              : 'text-[#35625b] hover:text-[#143934]'
+                          }`}
+                        >
+                          افقی (کنار آیکون)
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => update({ playbackLayout: 'vertical' })}
+                          aria-pressed={settings.playbackLayout === 'vertical'}
+                          className={`h-7 cursor-pointer rounded-md text-[11px] font-semibold transition-colors ${
+                            settings.playbackLayout === 'vertical'
+                              ? 'bg-[#163d38] text-white'
+                              : 'text-[#35625b] hover:text-[#143934]'
+                          }`}
+                        >
+                          عمودی (زیر آیکون)
+                        </button>
+                      </div>
+                    </div>
+                  )}
                 </div>
 
                 <div className="border-t border-[#e3eeeb] pt-2">

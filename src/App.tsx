@@ -60,6 +60,17 @@ const BOOKMARKS_STORAGE_KEY = 'arabic_learning_bookmarks_v1';
 const PROGRESS_STORAGE_KEY = 'arabic_learning_progress_v1';
 const GITHUB_CONFIG_STORAGE_KEY = 'arabic_learning_github_cfg_v1';
 const ORIENTATION_STORAGE_KEY = 'ansah_orientation_v1';
+const LAST_HOME_SECTION_KEY = 'ansah_last_home_section_v1';
+
+function loadLastHomeSection(): HomeSection {
+  try {
+    return window.localStorage.getItem(LAST_HOME_SECTION_KEY) === 'aslah'
+      ? 'aslah'
+      : 'ansah';
+  } catch {
+    return 'ansah';
+  }
+}
 
 export type AppOrientation = 'portrait' | 'landscape';
 
@@ -287,7 +298,9 @@ export default function App() {
   const [viewport, setViewport] = useState(() => getViewportSize());
 
   // وضعیت مستقل بخش اصلح (کتابخانه و مطالعه آزاد/صوتی)
-  const [homeSection, setHomeSection] = useState<HomeSection>('ansah');
+  const [homeSection, setHomeSection] = useState<HomeSection>(() =>
+    loadLastHomeSection()
+  );
   const [activeBook, setActiveBook] = useState<AslahBookItem | null>(null);
   const [aslahBooks, setAslahBooks] = useState<AslahBookItem[]>(() => loadAslahBooks());
   const [aslahPositions, setAslahPositions] = useState<Record<string, AslahDwellPosition>>(
@@ -337,6 +350,14 @@ export default function App() {
   useEffect(() => {
     saveAslahGitHubConfig(aslahGithubConfig);
   }, [aslahGithubConfig]);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(LAST_HOME_SECTION_KEY, homeSection);
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [homeSection]);
 
   useEffect(() => {
     const updateViewport = () => {
