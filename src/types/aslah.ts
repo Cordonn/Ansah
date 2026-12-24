@@ -484,6 +484,10 @@ export interface AslahBookmark {
   paragraphIndex: number;
   offsetY: number;
   fallbackY: number;
+  startParagraphIndex?: number;
+  startWordIndex?: number;
+  endParagraphIndex?: number;
+  endWordIndex?: number;
   topOffsetPx: number;
   bottomOffsetPx: number;
   bandShiftPx: number;
