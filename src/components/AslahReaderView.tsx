@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowRight,
+  ArrowUpDown,
   Check,
   GripHorizontal,
   History,
   Lock,
   Mic,
+  MoveHorizontal,
   Pause,
   Play,
   Trash2,
@@ -67,6 +69,15 @@ interface RecordingOverlay {
 
 const MIN_ZOOM = 0.02; // دور شدن بسیار زیاد در بیابان کاغذ (۲٪)
 const MAX_ZOOM = 6.0;  // بزرگ‌نمایی بسیار نزدیک (۶۰۰٪)
+const HORIZONTAL_LOCK_KEY = 'aslah_horizontal_lock_v1';
+
+function loadHorizontalLock(): boolean {
+  try {
+    return window.localStorage.getItem(HORIZONTAL_LOCK_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
 
 function clampZoom(z: number): number {
   if (!Number.isFinite(z)) return 1;
@@ -100,6 +111,9 @@ export function AslahReaderView({
   const [noteAnchorsY, setNoteAnchorsY] = useState<Record<string, number>>({});
   const [fontReadyTick, setFontReadyTick] = useState(0);
   const [baseViewportW, setBaseViewportW] = useState(390);
+  const [horizontalLocked, setHorizontalLocked] = useState<boolean>(() =>
+    loadHorizontalLock()
+  );
   const [camera, setCamera] = useState<CameraState>({ panX: 195, panY: 64, zoom: 1 });
 
   const viewportRef = useRef<HTMLDivElement | null>(null);
@@ -107,6 +121,8 @@ export function AslahReaderView({
   const articleRef = useRef<HTMLElement | null>(null);
   const paragraphRefs = useRef<(HTMLParagraphElement | null)[]>([]);
   const cameraRef = useRef<CameraState>(camera);
+  const lockHorizontalRef = useRef<boolean>(horizontalLocked);
+  lockHorizontalRef.current = horizontalLocked;
   const dwellTimerRef = useRef<number | null>(null);
   const micNoticeTimerRef = useRef<number | null>(null);
   const initializedBookRef = useRef<string | null>(null);
@@ -786,7 +802,7 @@ export function AslahReaderView({
 
       applyCameraImmediate({
         zoom: nextZoom,
-        panX: midLx - worldX * nextZoom,
+        panX: lockHorizontalRef.current ? cam.panX : midLx - worldX * nextZoom,
         panY: midLy - worldY * nextZoom,
       });
 
@@ -820,7 +836,7 @@ export function AslahReaderView({
         const cam = cameraRef.current;
         applyCameraImmediate({
           zoom: cam.zoom,
-          panX: cam.panX + dx,
+          panX: lockHorizontalRef.current ? cam.panX : cam.panX + dx,
           panY: cam.panY + dy,
         });
         scheduleDwellCheck();
@@ -920,7 +936,7 @@ export function AslahReaderView({
       const cam = cameraRef.current;
       applyCameraImmediate({
         zoom: cam.zoom,
-        panX: cam.panX + dx,
+        panX: lockHorizontalRef.current ? cam.panX : cam.panX + dx,
         panY: cam.panY + dy,
       });
       scheduleDwellCheck();
@@ -959,7 +975,7 @@ export function AslahReaderView({
 
       const next: CameraState = {
         zoom: nextZoom,
-        panX: p.lx - worldX * nextZoom,
+        panX: lockHorizontalRef.current ? cam.panX : p.lx - worldX * nextZoom,
         panY: p.ly - worldY * nextZoom,
       };
       applyCameraImmediate(next);
@@ -1119,35 +1135,78 @@ export function AslahReaderView({
       style={{ backgroundColor: settings.bgColor, color: settings.textColor }}
       className="relative h-full w-full overflow-hidden select-none"
     >
-      {/* آیکون‌های ظریف شناور: بازگشت (راست) و پرش به آخرین نقطه (چپ) */}
-      <button
-        type="button"
-        data-aslah-control="true"
-        onClick={onBack}
-        aria-label="بازگشت به کتابخانه اصلح"
-        title="بازگشت"
-        className={`absolute top-2.5 right-2.5 z-30 inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full backdrop-blur-[2px] transition-colors ${subtleBtnClass}`}
+      {/* آیکون‌های ظریف شناور: بازگشت و قفل حرکت افقی (راست، روبه‌روی ساعت قبلی) و پرش به آخرین نقطه (چپ) */}
+      <div
+        dir="rtl"
+        className="absolute top-2.5 right-2.5 z-30 flex items-center gap-1.5"
       >
-        <ArrowRight className="h-4 w-4" aria-hidden="true" />
-      </button>
-
-      <div className="absolute top-2.5 left-2.5 z-30 flex items-center gap-1.5">
         <button
           type="button"
           data-aslah-control="true"
-          disabled={!savedPosition}
-          onClick={handleJumpToLastPosition}
-          aria-label="رفتن به آخرین نقطه مطالعه"
-          title={
-            savedPosition
-              ? 'پرش به آخرین نقطه (بیش از ۲ ثانیه توقف)'
-              : 'هنوز نقطه‌ای ثبت نشده است'
-          }
-          className={`inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full backdrop-blur-[2px] transition-colors disabled:cursor-default disabled:opacity-25 ${subtleBtnClass}`}
+          onClick={onBack}
+          aria-label="بازگشت به کتابخانه اصلح"
+          title="بازگشت"
+          className={`inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full backdrop-blur-[2px] transition-colors ${subtleBtnClass}`}
         >
-          <History className="h-4 w-4" aria-hidden="true" />
+          <ArrowRight className="h-4 w-4" aria-hidden="true" />
+        </button>
+
+        <button
+          type="button"
+          data-aslah-control="true"
+          aria-pressed={horizontalLocked}
+          onClick={() => {
+            setHorizontalLocked((prev) => {
+              const next = !prev;
+              try {
+                window.localStorage.setItem(HORIZONTAL_LOCK_KEY, next ? '1' : '0');
+              } catch {
+                // Ignore storage quota errors
+              }
+              return next;
+            });
+          }}
+          aria-label={
+            horizontalLocked
+              ? 'باز کردن حرکت افقی (چپ و راست)'
+              : 'قفل کردن حرکت افقی (فقط بالا و پایین)'
+          }
+          title={
+            horizontalLocked
+              ? 'حرکت افقی قفل است (فقط عمودی)'
+              : 'قفل کردن حرکت افقی'
+          }
+          className={`inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full backdrop-blur-[2px] transition-colors ${
+            horizontalLocked
+              ? isDarkBg
+                ? 'bg-white/90 text-[#143934] shadow-sm'
+                : 'bg-[#163d38]/85 text-white shadow-sm'
+              : subtleBtnClass
+          }`}
+        >
+          {horizontalLocked ? (
+            <ArrowUpDown className="h-4 w-4" aria-hidden="true" />
+          ) : (
+            <MoveHorizontal className="h-4 w-4" aria-hidden="true" />
+          )}
         </button>
       </div>
+
+      <button
+        type="button"
+        data-aslah-control="true"
+        disabled={!savedPosition}
+        onClick={handleJumpToLastPosition}
+        aria-label="رفتن به آخرین نقطه مطالعه"
+        title={
+          savedPosition
+            ? 'پرش به آخرین نقطه (بیش از ۲ ثانیه توقف)'
+            : 'هنوز نقطه‌ای ثبت نشده است'
+        }
+        className={`absolute top-2.5 left-2.5 z-30 inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full backdrop-blur-[2px] transition-colors disabled:cursor-default disabled:opacity-25 ${subtleBtnClass}`}
+      >
+        <History className="h-4 w-4" aria-hidden="true" />
+      </button>
 
       {micNotice && (
         <div className="pointer-events-none absolute top-12 left-1/2 z-40 -translate-x-1/2 whitespace-nowrap rounded-full bg-black/75 px-3.5 py-1 text-xs font-medium text-white shadow-md">
