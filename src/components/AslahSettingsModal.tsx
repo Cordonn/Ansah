@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useRef, useState } from 'react';
 import {
   Palette,
   Plus,
@@ -112,7 +112,7 @@ interface SliderRowProps {
   onChange: (value: number) => void;
 }
 
-function SliderRow({
+const SliderRow = memo(function SliderRow({
   label,
   sublabel,
   valueLabel,
@@ -123,7 +123,7 @@ function SliderRow({
   onChange,
 }: SliderRowProps) {
   return (
-    <div className="space-y-1.5">
+    <div className="space-y-1">
       <div className="flex items-center justify-between gap-2 text-sm">
         <span className="flex items-center gap-1.5 font-semibold text-[#143934]">
           <span>{label}</span>
@@ -137,18 +137,20 @@ function SliderRow({
           {valueLabel}
         </span>
       </div>
-      <input
-        type="range"
-        min={min}
-        max={max}
-        step={step}
-        value={value}
-        onChange={(e) => onChange(Number(e.target.value))}
-        className="w-full cursor-pointer accent-[#163d38]"
-      />
+      <div className="flex h-9 items-center">
+        <input
+          type="range"
+          min={min}
+          max={max}
+          step={step}
+          value={value}
+          onChange={(e) => onChange(Number(e.target.value))}
+          className="h-2.5 w-full cursor-pointer appearance-none rounded-full bg-[#cfe0dc] accent-[#163d38] [&::-moz-range-thumb]:h-6 [&::-moz-range-thumb]:w-6 [&::-moz-range-thumb]:rounded-full [&::-moz-range-thumb]:border-2 [&::-moz-range-thumb]:border-white [&::-moz-range-thumb]:bg-[#163d38] [&::-moz-range-thumb]:shadow-md [&::-moz-range-track]:h-2.5 [&::-moz-range-track]:rounded-full [&::-moz-range-track]:bg-[#cfe0dc] [&::-webkit-slider-runnable-track]:h-2.5 [&::-webkit-slider-runnable-track]:rounded-full [&::-webkit-slider-runnable-track]:bg-[#cfe0dc] [&::-webkit-slider-thumb]:-mt-[7px] [&::-webkit-slider-thumb]:h-6 [&::-webkit-slider-thumb]:w-6 [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:border-2 [&::-webkit-slider-thumb]:border-white [&::-webkit-slider-thumb]:bg-[#163d38] [&::-webkit-slider-thumb]:shadow-md"
+        />
+      </div>
     </div>
   );
-}
+});
 
 interface SectionCardProps {
   icon: React.ReactNode;
@@ -213,6 +215,12 @@ export function AslahSettingsModal({
   const holdTriggeredRef = useRef(false);
   const touchHeldRef = useRef(false);
   const pointerHeldRef = useRef(false);
+  const settingsRef = useRef(settings);
+  settingsRef.current = settings;
+  const onChangeRef = useRef(onChange);
+  onChangeRef.current = onChange;
+  const pendingPatchRef = useRef<Partial<AslahSettings> | null>(null);
+  const updateRafRef = useRef<number | null>(null);
 
   useRotatedScroll(scrollRef, isCssRotated, true);
 
@@ -263,26 +271,47 @@ export function AslahSettingsModal({
       if (holdSlotTimerRef.current !== null) {
         window.clearTimeout(holdSlotTimerRef.current);
       }
+      if (updateRafRef.current !== null) {
+        window.cancelAnimationFrame(updateRafRef.current);
+        if (pendingPatchRef.current) {
+          onChangeRef.current({ ...settingsRef.current, ...pendingPatchRef.current });
+          pendingPatchRef.current = null;
+        }
+      }
     };
   }, []);
 
-  const flashPeekBehind = () => {
-    setIsAdjusting(true);
+  const flashPeekBehind = useCallback(() => {
+    if (touchHeldRef.current || pointerHeldRef.current) return;
+    setIsAdjusting((prev) => (prev ? prev : true));
     if (adjustTimerRef.current !== null) {
       window.clearTimeout(adjustTimerRef.current);
     }
     adjustTimerRef.current = window.setTimeout(() => {
       setIsAdjusting(false);
       adjustTimerRef.current = null;
-    }, 650);
-  };
+    }, 600);
+  }, []);
 
   const isPeeking = isPanelHeld || isAdjusting;
 
-  const update = (patch: Partial<AslahSettings>) => {
-    flashPeekBehind();
-    onChange({ ...settings, ...patch });
-  };
+  const update = useCallback(
+    (patch: Partial<AslahSettings>) => {
+      flashPeekBehind();
+      pendingPatchRef.current = { ...(pendingPatchRef.current ?? {}), ...patch };
+      if (updateRafRef.current === null) {
+        updateRafRef.current = window.requestAnimationFrame(() => {
+          updateRafRef.current = null;
+          const merged = pendingPatchRef.current;
+          pendingPatchRef.current = null;
+          if (merged) {
+            onChangeRef.current({ ...settingsRef.current, ...merged });
+          }
+        });
+      }
+    },
+    [flashPeekBehind]
+  );
 
   const clearHoldTimer = () => {
     if (holdSlotTimerRef.current !== null) {
@@ -392,8 +421,8 @@ export function AslahSettingsModal({
       style={{ fontFamily: DEFAULT_PERSIAN_FONT_STACK }}
       className={`fixed inset-0 z-50 flex items-center justify-center transition-colors ${
         isPeeking
-          ? 'bg-transparent backdrop-blur-none duration-75'
-          : 'bg-[#061412]/60 backdrop-blur-[2px] duration-200'
+          ? 'bg-transparent duration-75'
+          : 'bg-[#061412]/52 duration-150'
       } ${isLandscape ? 'p-4' : 'p-5'}`}
       onClick={onClose}
     >
@@ -412,7 +441,7 @@ export function AslahSettingsModal({
           aria-label="بستن تنظیمات"
           title="بستن"
           className={`absolute -top-3.5 -left-3.5 z-20 inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-full border-2 border-[#163d38]/30 bg-white text-[#143934] shadow-xl transition-all hover:scale-105 hover:bg-[#edf5f3] active:scale-95 ${
-            isPanelHeld ? 'opacity-15 duration-75' : 'opacity-100 duration-150'
+            isPanelHeld ? 'opacity-45 duration-75' : 'opacity-100 duration-150'
           }`}
         >
           <X className="h-5 w-5 stroke-[2.5]" aria-hidden="true" />
@@ -438,10 +467,10 @@ export function AslahSettingsModal({
               setDeleteModeSlotIdx(null);
             }
           }}
-          className={`flex min-h-0 flex-1 flex-col overflow-hidden bg-white text-right text-[#143934] transition-opacity ${
+          className={`flex min-h-0 flex-1 flex-col overflow-hidden bg-white text-right text-[#143934] transition-opacity will-change-[opacity] ${
             isPeeking
-              ? 'opacity-[0.06] shadow-none duration-75'
-              : 'opacity-100 shadow-2xl duration-200'
+              ? 'opacity-[0.35] shadow-md duration-75'
+              : 'opacity-100 shadow-2xl duration-150'
           } ${isLandscape ? 'rounded-xl' : 'rounded-2xl'}`}
         >
           {/* سربرگ با ۵ آیکون خیلی کوچک و جمع‌وجور گوشی در یک سطر */}
@@ -925,6 +954,15 @@ export function AslahSettingsModal({
                     label="هاله بین دو خط"
                     checked={settings.thresholdHaloEnabled}
                     onChange={(next) => update({ thresholdHaloEnabled: next })}
+                  />
+                </div>
+
+                <div className="border-t border-[#e3eeeb] pt-2.5">
+                  <AslahToggle
+                    label="مگنت متن"
+                    description="وقتی خط بالا یا پایین روی سطری رها شود، کامل از بالا یا پایین به آن سطر می‌چسبد؛ با خاموش کردن حرکت آزاد است."
+                    checked={settings.textMagnetEnabled}
+                    onChange={(next) => update({ textMagnetEnabled: next })}
                   />
                 </div>
 

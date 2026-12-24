@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowRight,
   ArrowUpDown,
   Bookmark,
   Check,
+  ChevronLeft,
   GripHorizontal,
   Lock,
   MapPin,
@@ -190,9 +191,11 @@ function detectWordRangeInBand(
   paragraphTexts: string[],
   articleEl: HTMLElement | null,
   zoom: number,
-  isCssRotated: boolean
+  isCssRotated: boolean,
+  cachedWordRanges?: WordCharRange[][],
+  cachedArticleRect?: DOMRect | null
 ): DetectedWordRange | null {
-  const articleRect = articleEl?.getBoundingClientRect() ?? null;
+  const articleRect = cachedArticleRect ?? articleEl?.getBoundingClientRect() ?? null;
   if (!articleRect) return null;
 
   const strictWords: { pIdx: number; wIdx: number; text: string }[] = [];
@@ -207,7 +210,7 @@ function detectWordRangeInBand(
     const pBottom = pTop + el.offsetHeight;
     if (pBottom < bandTop - 8 || pTop > bandBottom + 8) continue;
 
-    const ranges = getWordCharRanges(pText);
+    const ranges = cachedWordRanges?.[i] ?? getWordCharRanges(pText);
     for (let w = 0; w < ranges.length; w++) {
       const wb = measureWordWorldBounds(
         el,
@@ -247,6 +250,156 @@ function detectWordRangeInBand(
   };
 }
 
+/**
+ * حالت مگنت متن: اگر خط بالا یا پایین روی وسط یک سطر متن رها شود،
+ * خط بالا کمی بالاتر از بالای آن سطر و خط پایین کمی پایین‌تر از زیر آن سطر می‌چسبد
+ * تا تمام سطر به‌صورت کامل درون کادر قرار گیرد.
+ */
+function snapBoundsToTextLines(
+  rawTop: number,
+  rawBottom: number,
+  pEls: (HTMLParagraphElement | null)[],
+  paragraphTexts: string[],
+  cachedWordRanges: WordCharRange[][],
+  articleEl: HTMLElement | null,
+  zoom: number,
+  isCssRotated: boolean,
+  minHeight = 16
+): { topY: number; bottomY: number } {
+  const articleRect = articleEl?.getBoundingClientRect() ?? null;
+  if (!articleRect) {
+    return { topY: rawTop, bottomY: Math.max(rawTop + minHeight, rawBottom) };
+  }
+
+  const reusableRange = document.createRange();
+  const lines: { top: number; bottom: number }[] = [];
+  const collectLinesAtY = (targetY: number) => {
+    for (let i = 0; i < pEls.length; i++) {
+      const el = pEls[i];
+      const pText = paragraphTexts[i];
+      if (!el || !pText) continue;
+      const pTop = el.offsetTop;
+      const pBottom = pTop + el.offsetHeight;
+      if (targetY < pTop - 10 || targetY > pBottom + 10) continue;
+
+      const ranges = cachedWordRanges[i] ?? getWordCharRanges(pText);
+      const pLines: { top: number; bottom: number }[] = [];
+      for (let w = 0; w < ranges.length; w++) {
+        const wb = measureWordWorldBounds(
+          el,
+          ranges[w],
+          articleRect,
+          zoom,
+          isCssRotated,
+          reusableRange
+        );
+        if (!wb) continue;
+        const wordH = Math.max(1, wb.bottom - wb.top);
+        const midY = (wb.top + wb.bottom) / 2;
+        const existing = pLines.find(
+          (ln) => Math.abs((ln.top + ln.bottom) / 2 - midY) < Math.max(10, wordH * 0.55)
+        );
+        if (existing) {
+          if (wb.top < existing.top) existing.top = wb.top;
+          if (wb.bottom > existing.bottom) existing.bottom = wb.bottom;
+        } else {
+          pLines.push({ top: wb.top, bottom: wb.bottom });
+        }
+      }
+      for (const ln of pLines) {
+        lines.push(ln);
+      }
+    }
+  };
+
+  collectLinesAtY(rawTop);
+  collectLinesAtY(rawBottom);
+
+  const pad = 5;
+  let snappedTop = rawTop;
+  let snappedBottom = rawBottom;
+
+  for (const ln of lines) {
+    if (ln.top < rawTop && rawTop < ln.bottom) {
+      snappedTop = Math.min(snappedTop, ln.top - pad);
+    }
+    if (ln.top < rawBottom && rawBottom < ln.bottom) {
+      snappedBottom = Math.max(snappedBottom, ln.bottom + pad);
+    }
+  }
+
+  return {
+    topY: snappedTop,
+    bottomY: Math.max(snappedTop + minHeight, snappedBottom),
+  };
+}
+
+function shallowBoundsEqual(
+  a: Record<string, { topY: number; bottomY: number }>,
+  b: Record<string, { topY: number; bottomY: number }>
+): boolean {
+  const keysA = Object.keys(a);
+  const keysB = Object.keys(b);
+  if (keysA.length !== keysB.length) return false;
+  for (const k of keysA) {
+    const va = a[k];
+    const vb = b[k];
+    if (
+      !vb ||
+      Math.abs(va.topY - vb.topY) > 0.25 ||
+      Math.abs(va.bottomY - vb.bottomY) > 0.25
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function shallowNumbersEqual(
+  a: Record<string, number>,
+  b: Record<string, number>
+): boolean {
+  const keysA = Object.keys(a);
+  const keysB = Object.keys(b);
+  if (keysA.length !== keysB.length) return false;
+  for (const k of keysA) {
+    if (!(k in b) || Math.abs(a[k] - b[k]) > 0.25) return false;
+  }
+  return true;
+}
+
+interface BookParagraphListProps {
+  paragraphs: string[];
+  paragraphGapEm: number;
+  paragraphRefs: React.MutableRefObject<(HTMLParagraphElement | null)[]>;
+}
+
+const BookParagraphList = memo(function BookParagraphList({
+  paragraphs,
+  paragraphGapEm,
+  paragraphRefs,
+}: BookParagraphListProps) {
+  return (
+    <>
+      {paragraphs.map((text, idx) => (
+        <p
+          key={idx}
+          ref={(el) => {
+            paragraphRefs.current[idx] = el;
+          }}
+          style={{
+            marginBottom: idx < paragraphs.length - 1 ? `${paragraphGapEm}em` : 0,
+            contain: 'style',
+          }}
+          className="whitespace-pre-wrap break-words"
+        >
+          {text}
+        </p>
+      ))}
+    </>
+  );
+});
+
 function hasWordAnchor(item: WordAnchoredBand): boolean {
   return (
     typeof item.startParagraphIndex === 'number' &&
@@ -263,20 +416,24 @@ function computeWordAnchoredBounds(
   articleEl: HTMLElement | null,
   zoom: number,
   isCssRotated: boolean,
-  minHeight = 16
+  minHeight = 16,
+  cachedWordRanges?: WordCharRange[][],
+  cachedArticleRect?: DOMRect | null
 ): { topY: number; bottomY: number } {
-  if (hasWordAnchor(item) && articleEl) {
+  if (hasWordAnchor(item) && (cachedArticleRect || articleEl)) {
     const startPEl = pEls[item.startParagraphIndex!];
     const endPEl = pEls[item.endParagraphIndex!];
     const startText = paragraphTexts[item.startParagraphIndex!] ?? '';
     const endText = paragraphTexts[item.endParagraphIndex!] ?? '';
     if (startPEl && endPEl && startText && endText) {
-      const startRanges = getWordCharRanges(startText);
-      const endRanges = getWordCharRanges(endText);
+      const startRanges =
+        cachedWordRanges?.[item.startParagraphIndex!] ?? getWordCharRanges(startText);
+      const endRanges =
+        cachedWordRanges?.[item.endParagraphIndex!] ?? getWordCharRanges(endText);
       if (startRanges.length > 0 && endRanges.length > 0) {
         const sIdx = Math.max(0, Math.min(startRanges.length - 1, item.startWordIndex!));
         const eIdx = Math.max(0, Math.min(endRanges.length - 1, item.endWordIndex!));
-        const articleRect = articleEl.getBoundingClientRect();
+        const articleRect = cachedArticleRect ?? articleEl!.getBoundingClientRect();
         const range = document.createRange();
         const sBounds = measureWordWorldBounds(
           startPEl,
@@ -372,6 +529,8 @@ export function AslahReaderView({
   const [horizontalLocked, setHorizontalLocked] = useState<boolean>(() =>
     loadHorizontalLock()
   );
+  // وضعیت منوی کشویی بالا چپ: بسته (فقط <) | همه ۳ آیکون | فقط دکمه یادداشت (پس از ۲ ثانیه)
+  const [leftDrawerStage, setLeftDrawerStage] = useState<'collapsed' | 'all' | 'note-only'>('collapsed');
   const [camera, setCamera] = useState<CameraState>({ panX: 195, panY: 64, zoom: 1 });
 
   const viewportRef = useRef<HTMLDivElement | null>(null);
@@ -386,6 +545,8 @@ export function AslahReaderView({
   lockHorizontalRef.current = horizontalLocked;
   const dwellTimerRef = useRef<number | null>(null);
   const micNoticeTimerRef = useRef<number | null>(null);
+  const drawerStepTimerRef = useRef<number | null>(null);
+  const drawerCloseTimerRef = useRef<number | null>(null);
   const initializedBookRef = useRef<string | null>(null);
   const savedPositionRef = useRef<AslahDwellPosition | null>(savedPosition);
   savedPositionRef.current = savedPosition;
@@ -439,6 +600,47 @@ export function AslahReaderView({
     const cleaned = rawLines.map((l) => l.trim()).filter(Boolean);
     return cleaned.length > 0 ? cleaned : [book.content];
   }, [book.content]);
+
+  // کش کردن بازه کاراکتری کلمات هر پاراگراف برای سرعت بالا در مگنت متن و ترازبندی
+  const paragraphWordRanges = useMemo(
+    () => paragraphs.map((p) => getWordCharRanges(p)),
+    [paragraphs]
+  );
+
+  const clearDrawerTimers = useCallback(() => {
+    if (drawerStepTimerRef.current !== null) {
+      window.clearTimeout(drawerStepTimerRef.current);
+      drawerStepTimerRef.current = null;
+    }
+    if (drawerCloseTimerRef.current !== null) {
+      window.clearTimeout(drawerCloseTimerRef.current);
+      drawerCloseTimerRef.current = null;
+    }
+  }, []);
+
+  const openLeftDrawer = useCallback(() => {
+    clearDrawerTimers();
+    setLeftDrawerStage('all');
+    // پس از ۲ ثانیه دکمه قفل جهت و مکان‌نما بسته می‌شوند و فقط یادداشت می‌ماند
+    drawerStepTimerRef.current = window.setTimeout(() => {
+      drawerStepTimerRef.current = null;
+      setLeftDrawerStage('note-only');
+      // پس از ۱۰ ثانیه دیگر دکمه یادداشت هم بسته می‌شود و فقط فلش باقی می‌ماند
+      drawerCloseTimerRef.current = window.setTimeout(() => {
+        drawerCloseTimerRef.current = null;
+        setLeftDrawerStage('collapsed');
+      }, 10000);
+    }, 2000);
+  }, [clearDrawerTimers]);
+
+  const handleToggleLeftDrawer = useCallback(() => {
+    if (leftDrawerStage === 'all') {
+      clearDrawerTimers();
+      setLeftDrawerStage('collapsed');
+    } else {
+      openLeftDrawer();
+    }
+  }, [clearDrawerTimers, leftDrawerStage, openLeftDrawer]);
 
   // عرض پایه کاغذ متن (بر حسب درصد تنظیم‌شده تا ۳ برابر عرض صفحه) — همیشه حول محور x=0 وسط‌چین می‌شود
   const paperWidthPx = useMemo(() => {
@@ -690,10 +892,13 @@ export function AslahReaderView({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [settings.fontId, fontReadyTick]);
 
-  // بازمحاسبه مکان عمودی آیکون‌های صوت و محدوده کلمه‌ای نشانک‌ها و خطوط ترازبندی
+  // بازمحاسبه بهینه مکان عمودی آیکون‌های صوت و محدوده کلمه‌ای نشانک‌ها و ترازبندی (با یک خوانش layout و جلوگیری از رندر تکراری)
   const recomputeNoteAnchors = useCallback(() => {
     const articleEl = articleRef.current;
     const zoom = cameraRef.current.zoom;
+    const needsRect =
+      bookmarks.some(hasWordAnchor) || voiceNotes.some(hasWordAnchor);
+    const cachedRect = needsRect && articleEl ? articleEl.getBoundingClientRect() : null;
 
     const nextNotes: Record<string, number> = {};
     const nextThresholdBounds: Record<string, { topY: number; bottomY: number }> = {};
@@ -708,30 +913,45 @@ export function AslahReaderView({
           articleEl,
           zoom,
           isCssRotated,
-          12
+          12,
+          paragraphWordRanges,
+          cachedRect
         );
       }
     }
-    setNoteAnchorsY(nextNotes);
-    setThresholdBounds(nextThresholdBounds);
+    setNoteAnchorsY((prev) => (shallowNumbersEqual(prev, nextNotes) ? prev : nextNotes));
+    setThresholdBounds((prev) =>
+      shallowBoundsEqual(prev, nextThresholdBounds) ? prev : nextThresholdBounds
+    );
 
     const nextBmBounds: Record<string, { topY: number; bottomY: number }> = {};
     for (const bm of bookmarks) {
-      nextBmBounds[bm.id] = computeBookmarkBounds(
+      nextBmBounds[bm.id] = computeWordAnchoredBounds(
         bm,
         paragraphRefs.current,
         paragraphs,
         articleEl,
         zoom,
-        isCssRotated
+        isCssRotated,
+        16,
+        paragraphWordRanges,
+        cachedRect
       );
     }
-    setBookmarkBounds(nextBmBounds);
-  }, [voiceNotes, bookmarks, paragraphs, isCssRotated]);
+    setBookmarkBounds((prev) =>
+      shallowBoundsEqual(prev, nextBmBounds) ? prev : nextBmBounds
+    );
+  }, [voiceNotes, bookmarks, paragraphs, paragraphWordRanges, isCssRotated]);
 
+  // محاسبه فوری هنگام تغییر لیست صوت‌ها/نشانک‌ها یا جهت صفحه، و با تأخیر کوتاه هنگام کشیدن روان اسلایدرهای تنظیمات
   useEffect(() => {
     const raf = window.requestAnimationFrame(recomputeNoteAnchors);
     return () => window.cancelAnimationFrame(raf);
+  }, [recomputeNoteAnchors, orientation, isCssRotated, fontReadyTick]);
+
+  useEffect(() => {
+    const timer = window.setTimeout(recomputeNoteAnchors, 90);
+    return () => window.clearTimeout(timer);
   }, [
     recomputeNoteAnchors,
     settings.fontId,
@@ -741,9 +961,6 @@ export function AslahReaderView({
     settings.lineHeight,
     settings.lineWidthPercent,
     paperWidthPx,
-    orientation,
-    isCssRotated,
-    fontReadyTick,
   ]);
 
   const showTempNotice = useCallback((msg: string) => {
@@ -765,6 +982,7 @@ export function AslahReaderView({
       if (holdTimerRef.current !== null) window.clearTimeout(holdTimerRef.current);
       if (micNoticeTimerRef.current !== null) window.clearTimeout(micNoticeTimerRef.current);
       if (pulseTimerRef.current !== null) window.clearTimeout(pulseTimerRef.current);
+      clearDrawerTimers();
       if (audioElRef.current) {
         audioElRef.current.pause();
         audioElRef.current = null;
@@ -778,7 +996,7 @@ export function AslahReaderView({
         mediaStreamRef.current = null;
       }
     };
-  }, [cancelGlide]);
+  }, [cancelGlide, clearDrawerTimers]);
 
   // کلیدهای میانبر دسکتاپ: Escape و M
   useEffect(() => {
@@ -1510,44 +1728,68 @@ export function AslahReaderView({
 
       if (moved) {
         const finalCenterY = baseAnchorY + curShift;
-        const finalTop = finalCenterY + curTop;
-        const finalBottom = finalCenterY + curBottom;
-        const detected = detectWordRangeInBand(
-          finalTop,
-          finalBottom,
-          paragraphRefs.current,
-          paragraphs,
-          articleRef.current,
-          cameraRef.current.zoom,
-          isCssRotated
-        );
-        const wordPatch = detected
-          ? {
-              startParagraphIndex: detected.startParagraphIndex,
-              startWordIndex: detected.startWordIndex,
-              endParagraphIndex: detected.endParagraphIndex,
-              endWordIndex: detected.endWordIndex,
-            }
-          : {
-              startParagraphIndex: undefined,
-              startWordIndex: undefined,
-              endParagraphIndex: undefined,
-              endWordIndex: undefined,
-            };
-        const anchorPatch = currentBounds
-          ? {
-              ...wordPatch,
-              topOffsetPx: Math.round(curTop),
-              bottomOffsetPx: Math.round(curBottom),
-              bandShiftPx: Math.round(curShift),
-            }
-          : {
-              ...wordPatch,
-              ...(part === 'top' ? { topOffsetPx: Math.round(curTop) } : {}),
-              ...(part === 'bottom' ? { bottomOffsetPx: Math.round(curBottom) } : {}),
-              ...(part === 'band' ? { bandShiftPx: Math.round(curShift) } : {}),
-            };
-        onUpdateVoiceNote(note.id, anchorPatch);
+        let finalTop = finalCenterY + curTop;
+        let finalBottom = finalCenterY + curBottom;
+
+        if (settings.textMagnetEnabled) {
+          const snapped = snapBoundsToTextLines(
+            finalTop,
+            finalBottom,
+            paragraphRefs.current,
+            paragraphs,
+            paragraphWordRanges,
+            articleRef.current,
+            cameraRef.current.zoom,
+            isCssRotated,
+            16
+          );
+          finalTop = snapped.topY;
+          finalBottom = snapped.bottomY;
+          curTop = finalTop - finalCenterY;
+          curBottom = finalBottom - finalCenterY;
+          applyDom();
+
+          const detected = detectWordRangeInBand(
+            finalTop,
+            finalBottom,
+            paragraphRefs.current,
+            paragraphs,
+            articleRef.current,
+            cameraRef.current.zoom,
+            isCssRotated,
+            paragraphWordRanges
+          );
+          const wordPatch = detected
+            ? {
+                startParagraphIndex: detected.startParagraphIndex,
+                startWordIndex: detected.startWordIndex,
+                endParagraphIndex: detected.endParagraphIndex,
+                endWordIndex: detected.endWordIndex,
+              }
+            : {
+                startParagraphIndex: undefined,
+                startWordIndex: undefined,
+                endParagraphIndex: undefined,
+                endWordIndex: undefined,
+              };
+          onUpdateVoiceNote(note.id, {
+            ...wordPatch,
+            topOffsetPx: Math.round(curTop),
+            bottomOffsetPx: Math.round(curBottom),
+            bandShiftPx: Math.round(curShift),
+          });
+        } else {
+          // وقتی مگنت خاموش است: حرکت کاملاً آزاد بدون چسبیدن به لبه سطر
+          onUpdateVoiceNote(note.id, {
+            startParagraphIndex: undefined,
+            startWordIndex: undefined,
+            endParagraphIndex: undefined,
+            endWordIndex: undefined,
+            topOffsetPx: Math.round(curTop),
+            bottomOffsetPx: Math.round(curBottom),
+            bandShiftPx: Math.round(curShift),
+          });
+        }
       }
     };
 
@@ -1664,6 +1906,23 @@ export function AslahReaderView({
       window.removeEventListener('pointercancel', onUp);
 
       if (moved) {
+        if (settings.textMagnetEnabled) {
+          const finalCenterY = baseAnchorY + curShift;
+          const snapped = snapBoundsToTextLines(
+            finalCenterY + curTop,
+            finalCenterY + curBottom,
+            paragraphRefs.current,
+            paragraphs,
+            paragraphWordRanges,
+            articleRef.current,
+            cameraRef.current.zoom,
+            isCssRotated,
+            20
+          );
+          curTop = snapped.topY - finalCenterY;
+          curBottom = snapped.bottomY - finalCenterY;
+          applyDom();
+        }
         const nextTop = Math.round(curTop);
         const nextBottom = Math.round(curBottom);
         const nextShift = Math.round(curShift);
@@ -1671,9 +1930,9 @@ export function AslahReaderView({
           prev
             ? {
                 ...prev,
-                ...(part === 'top' ? { topOffsetPx: nextTop } : {}),
-                ...(part === 'bottom' ? { bottomOffsetPx: nextBottom } : {}),
-                ...(part === 'band' ? { bandShiftPx: nextShift } : {}),
+                topOffsetPx: nextTop,
+                bottomOffsetPx: nextBottom,
+                bandShiftPx: nextShift,
               }
             : null
         );
@@ -1807,7 +2066,7 @@ export function AslahReaderView({
       style={{ backgroundColor: settings.bgColor, color: settings.textColor }}
       className="relative h-full w-full overflow-hidden select-none"
     >
-      {/* آیکون‌های ظریف شناور: بازگشت و قفل حرکت افقی (راست، روبه‌روی ساعت قبلی) و پرش به آخرین نقطه (چپ) */}
+      {/* آیکون ظریف بازگشت (بالا راست) */}
       <div
         dir="rtl"
         className="absolute top-2.5 right-2.5 z-30 flex items-center gap-1.5"
@@ -1822,23 +2081,65 @@ export function AslahReaderView({
         >
           <ArrowRight className="h-4 w-4" aria-hidden="true" />
         </button>
+      </div>
 
-        <div
-          data-aslah-control="true"
-          className={`inline-flex items-center rounded-full border p-0.5 backdrop-blur-[3px] transition-all ${
-            horizontalLocked
-              ? isDarkBg
-                ? 'border-white/50 bg-white/92 text-[#143934] shadow-[0_4px_12px_rgba(0,0,0,0.45),0_1px_3px_rgba(0,0,0,0.28),inset_0_1px_0_rgba(255,255,255,0.95)]'
-                : 'border-[#0f2b27]/35 bg-[#163d38]/90 text-white shadow-[0_4px_12px_rgba(20,57,52,0.28),0_1px_3px_rgba(20,57,52,0.2),inset_0_1px_0_rgba(255,255,255,0.22)]'
-              : isDarkBg
-                ? 'border-white/25 bg-black/35 text-white/90 shadow-[0_4px_12px_rgba(0,0,0,0.4),0_1px_3px_rgba(0,0,0,0.24),inset_0_1px_0_rgba(255,255,255,0.18)]'
-                : 'border-[#143934]/18 bg-white/85 text-[#143934] shadow-[0_4px_12px_rgba(20,57,52,0.16),0_1px_3px_rgba(20,57,52,0.1),inset_0_1px_0_rgba(255,255,255,0.95)]'
+      {/* کشوی دایره‌ای بالا چپ با فلش < : قفل جهت، مکان‌نما و دفتر یادداشت (۲ ثانیه بسته شدن ۲ تای اول + ۱۰ ثانیه یادداشت) */}
+      <div
+        data-aslah-control="true"
+        dir="ltr"
+        className={`absolute top-2.5 left-2.5 z-30 inline-flex items-center rounded-full border p-0.5 transition-all duration-300 ease-out ${
+          isDarkBg
+            ? 'border-white/25 bg-black/35 text-white/90 shadow-[0_4px_12px_rgba(0,0,0,0.4),0_1px_3px_rgba(0,0,0,0.24),inset_0_1px_0_rgba(255,255,255,0.18)]'
+            : 'border-[#143934]/18 bg-white/88 text-[#143934] shadow-[0_4px_12px_rgba(20,57,52,0.16),0_1px_3px_rgba(20,57,52,0.1),inset_0_1px_0_rgba(255,255,255,0.95)]'
+        }`}
+      >
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            handleToggleLeftDrawer();
+          }}
+          aria-expanded={leftDrawerStage === 'all'}
+          aria-label={
+            leftDrawerStage === 'all' ? 'بستن ابزارها' : 'باز کردن ابزارها'
+          }
+          title={
+            leftDrawerStage === 'all' ? 'بستن ابزارها' : 'ابزارها'
+          }
+          className={`inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full transition-colors ${
+            isDarkBg ? 'hover:bg-white/15' : 'hover:bg-[#e3efec]'
           }`}
         >
+          <ChevronLeft
+            className={`h-4 w-4 transition-transform duration-300 ${
+              leftDrawerStage === 'all' ? 'rotate-180' : ''
+            }`}
+            aria-hidden="true"
+          />
+        </button>
+
+        {/* ۱ و ۲: قفل جهت افقی/زوم و پرش به آخرین موقعیت (پس از ۲ ثانیه به آرامی جمع می‌شوند) */}
+        <div
+          aria-hidden={leftDrawerStage !== 'all'}
+          className={`flex items-center overflow-hidden transition-all duration-500 ease-in-out ${
+            leftDrawerStage === 'all'
+              ? 'max-w-[80px] opacity-100'
+              : 'pointer-events-none max-w-0 opacity-0'
+          }`}
+        >
+          <span
+            aria-hidden="true"
+            className={`mx-0.5 h-4 w-px shrink-0 ${
+              isDarkBg ? 'bg-white/20' : 'bg-[#143934]/15'
+            }`}
+          />
+
           <button
             type="button"
+            tabIndex={leftDrawerStage === 'all' ? 0 : -1}
             aria-pressed={horizontalLocked}
-            onClick={() => {
+            onClick={(e) => {
+              e.stopPropagation();
               setHorizontalLocked((prev) => {
                 const next = !prev;
                 try {
@@ -1848,6 +2149,7 @@ export function AslahReaderView({
                 }
                 return next;
               });
+              openLeftDrawer();
             }}
             aria-label={
               horizontalLocked
@@ -1856,14 +2158,14 @@ export function AslahReaderView({
             }
             title={
               horizontalLocked
-                ? 'قفل فعال: فقط بالا و پایین (بدون چپ/راست و زوم)'
-                : 'قفل افقی و زوم (فقط بالا و پایین)'
+                ? 'قفل فعال: فقط بالا و پایین'
+                : 'قفل افقی و زوم'
             }
-            className={`inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full transition-colors ${
+            className={`inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full transition-all duration-300 ${
               horizontalLocked
                 ? isDarkBg
-                  ? 'hover:bg-black/5'
-                  : 'hover:bg-white/15'
+                  ? 'bg-white/90 text-[#143934] shadow-sm'
+                  : 'bg-[#163d38] text-white shadow-sm'
                 : isDarkBg
                   ? 'hover:bg-white/15'
                   : 'hover:bg-[#e3efec]'
@@ -1875,60 +2177,70 @@ export function AslahReaderView({
               <MoveHorizontal className="h-4 w-4" aria-hidden="true" />
             )}
           </button>
+
+          <span
+            aria-hidden="true"
+            className={`mx-0.5 h-4 w-px shrink-0 ${
+              isDarkBg ? 'bg-white/20' : 'bg-[#143934]/15'
+            }`}
+          />
+
+          <button
+            type="button"
+            tabIndex={leftDrawerStage === 'all' ? 0 : -1}
+            disabled={!savedPosition}
+            onClick={(e) => {
+              e.stopPropagation();
+              handleJumpToLastPosition();
+            }}
+            aria-label="رفتن به آخرین موقعیت"
+            title={
+              savedPosition
+                ? 'رفتن به آخرین موقعیت'
+                : 'هنوز موقعیتی ثبت نشده است'
+            }
+            className={`inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full transition-colors disabled:cursor-default disabled:opacity-30 ${
+              isDarkBg ? 'hover:bg-white/15' : 'hover:bg-[#e3efec]'
+            }`}
+          >
+            <MapPin className="h-4 w-4" aria-hidden="true" />
+          </button>
         </div>
-      </div>
 
-      {/* دکمه‌های مستقیم کوچک مکان و دفتر یادداشت داخل کپسول دایره‌ای (بالا چپ) */}
-      <div
-        data-aslah-control="true"
-        dir="ltr"
-        className={`absolute top-2.5 left-2.5 z-30 inline-flex items-center gap-0.5 rounded-full border p-0.5 shadow-sm backdrop-blur-[3px] ${
-          isDarkBg
-            ? 'border-white/25 bg-black/30 text-white/85'
-            : 'border-[#143934]/15 bg-white/80 text-[#143934]'
-        }`}
-      >
-        <button
-          type="button"
-          disabled={!savedPosition}
-          onClick={(e) => {
-            e.stopPropagation();
-            handleJumpToLastPosition();
-          }}
-          aria-label="رفتن به آخرین موقعیت"
-          title={
-            savedPosition
-              ? 'رفتن به آخرین موقعیت'
-              : 'هنوز موقعیتی ثبت نشده است'
-          }
-          className={`inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full transition-colors disabled:cursor-default disabled:opacity-30 ${
-            isDarkBg ? 'hover:bg-white/15' : 'hover:bg-[#e3efec]'
+        {/* ۳: دکمه یادداشت (پس از ۲ ثانیه می‌ماند و بعد از ۱۰ ثانیه آن هم به آرامی داخل کشیده می‌شود) */}
+        <div
+          aria-hidden={leftDrawerStage === 'collapsed'}
+          className={`flex items-center overflow-hidden transition-all duration-500 ease-in-out ${
+            leftDrawerStage !== 'collapsed'
+              ? 'max-w-[40px] opacity-100'
+              : 'pointer-events-none max-w-0 opacity-0'
           }`}
         >
-          <MapPin className="h-4 w-4" aria-hidden="true" />
-        </button>
+          <span
+            aria-hidden="true"
+            className={`mx-0.5 h-4 w-px shrink-0 ${
+              isDarkBg ? 'bg-white/20' : 'bg-[#143934]/15'
+            }`}
+          />
 
-        <span
-          aria-hidden="true"
-          className={`h-4 w-px ${isDarkBg ? 'bg-white/20' : 'bg-[#143934]/15'}`}
-        />
-
-        <button
-          type="button"
-          onClick={(e) => {
-            e.stopPropagation();
-            handleOpenDraftBookmark();
-          }}
-          aria-label="ثبت نشانک با دفتر یادداشت"
-          title="ثبت نشانک (دفتر یادداشت)"
-          className={`inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full transition-colors ${
-            isDarkBg
-              ? 'text-pink-300 hover:bg-white/15'
-              : 'text-[#be185d] hover:bg-[#fdf2f8]'
-          }`}
-        >
-          <NotebookPen className="h-4 w-4" aria-hidden="true" />
-        </button>
+          <button
+            type="button"
+            tabIndex={leftDrawerStage !== 'collapsed' ? 0 : -1}
+            onClick={(e) => {
+              e.stopPropagation();
+              handleOpenDraftBookmark();
+            }}
+            aria-label="ثبت نشانک با دفتر یادداشت"
+            title="ثبت نشانک (دفتر یادداشت)"
+            className={`inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full transition-colors ${
+              isDarkBg
+                ? 'text-pink-300 hover:bg-white/15'
+                : 'text-[#be185d] hover:bg-[#fdf2f8]'
+            }`}
+          >
+            <NotebookPen className="h-4 w-4" aria-hidden="true" />
+          </button>
+        </div>
       </div>
 
       {micNotice && (
@@ -2413,26 +2725,36 @@ export function AslahReaderView({
                               type="button"
                               onClick={(e) => {
                                 e.stopPropagation();
-                                const detected = detectWordRangeInBand(
-                                  topY,
-                                  bottomY,
-                                  paragraphRefs.current,
-                                  paragraphs,
-                                  articleRef.current,
-                                  cameraRef.current.zoom,
-                                  isCssRotated
-                                );
+                                const detected = settings.textMagnetEnabled
+                                  ? detectWordRangeInBand(
+                                      topY,
+                                      bottomY,
+                                      paragraphRefs.current,
+                                      paragraphs,
+                                      articleRef.current,
+                                      cameraRef.current.zoom,
+                                      isCssRotated,
+                                      paragraphWordRanges
+                                    )
+                                  : null;
                                 onUpdateVoiceNote(note.id, {
                                   isLocked: true,
                                   hasThreshold: true,
-                                  ...(detected
-                                    ? {
-                                        startParagraphIndex: detected.startParagraphIndex,
-                                        startWordIndex: detected.startWordIndex,
-                                        endParagraphIndex: detected.endParagraphIndex,
-                                        endWordIndex: detected.endWordIndex,
-                                      }
-                                    : {}),
+                                  ...(settings.textMagnetEnabled
+                                    ? detected
+                                      ? {
+                                          startParagraphIndex: detected.startParagraphIndex,
+                                          startWordIndex: detected.startWordIndex,
+                                          endParagraphIndex: detected.endParagraphIndex,
+                                          endWordIndex: detected.endWordIndex,
+                                        }
+                                      : {}
+                                    : {
+                                        startParagraphIndex: undefined,
+                                        startWordIndex: undefined,
+                                        endParagraphIndex: undefined,
+                                        endWordIndex: undefined,
+                                      }),
                                 });
                               }}
                               aria-label="تایید و قفل تراز"
@@ -2582,27 +2904,38 @@ export function AslahReaderView({
                                 onClick={(e) => {
                                   e.stopPropagation();
                                   const nextLocked = !note.isLocked;
-                                  const detected = nextLocked
-                                    ? detectWordRangeInBand(
-                                        topY,
-                                        bottomY,
-                                        paragraphRefs.current,
-                                        paragraphs,
-                                        articleRef.current,
-                                        cameraRef.current.zoom,
-                                        isCssRotated
-                                      )
-                                    : null;
+                                  const detected =
+                                    nextLocked && settings.textMagnetEnabled
+                                      ? detectWordRangeInBand(
+                                          topY,
+                                          bottomY,
+                                          paragraphRefs.current,
+                                          paragraphs,
+                                          articleRef.current,
+                                          cameraRef.current.zoom,
+                                          isCssRotated,
+                                          paragraphWordRanges
+                                        )
+                                      : null;
                                   onUpdateVoiceNote(note.id, {
                                     isLocked: nextLocked,
                                     hasThreshold: true,
-                                    ...(detected
-                                      ? {
-                                          startParagraphIndex: detected.startParagraphIndex,
-                                          startWordIndex: detected.startWordIndex,
-                                          endParagraphIndex: detected.endParagraphIndex,
-                                          endWordIndex: detected.endWordIndex,
-                                        }
+                                    ...(nextLocked
+                                      ? settings.textMagnetEnabled
+                                        ? detected
+                                          ? {
+                                              startParagraphIndex: detected.startParagraphIndex,
+                                              startWordIndex: detected.startWordIndex,
+                                              endParagraphIndex: detected.endParagraphIndex,
+                                              endWordIndex: detected.endWordIndex,
+                                            }
+                                          : {}
+                                        : {
+                                            startParagraphIndex: undefined,
+                                            startWordIndex: undefined,
+                                            endParagraphIndex: undefined,
+                                            endWordIndex: undefined,
+                                          }
                                       : {}),
                                   });
                                 }}
@@ -2708,27 +3041,38 @@ export function AslahReaderView({
                             onClick={(e) => {
                               e.stopPropagation();
                               const nextLocked = !note.isLocked;
-                              const detected = nextLocked
-                                ? detectWordRangeInBand(
-                                    topY,
-                                    bottomY,
-                                    paragraphRefs.current,
-                                    paragraphs,
-                                    articleRef.current,
-                                    cameraRef.current.zoom,
-                                    isCssRotated
-                                  )
-                                : null;
+                              const detected =
+                                nextLocked && settings.textMagnetEnabled
+                                  ? detectWordRangeInBand(
+                                      topY,
+                                      bottomY,
+                                      paragraphRefs.current,
+                                      paragraphs,
+                                      articleRef.current,
+                                      cameraRef.current.zoom,
+                                      isCssRotated,
+                                      paragraphWordRanges
+                                    )
+                                  : null;
                               onUpdateVoiceNote(note.id, {
                                 isLocked: nextLocked,
                                 hasThreshold: true,
-                                ...(detected
-                                  ? {
-                                      startParagraphIndex: detected.startParagraphIndex,
-                                      startWordIndex: detected.startWordIndex,
-                                      endParagraphIndex: detected.endParagraphIndex,
-                                      endWordIndex: detected.endWordIndex,
-                                    }
+                                ...(nextLocked
+                                  ? settings.textMagnetEnabled
+                                    ? detected
+                                      ? {
+                                          startParagraphIndex: detected.startParagraphIndex,
+                                          startWordIndex: detected.startWordIndex,
+                                          endParagraphIndex: detected.endParagraphIndex,
+                                          endWordIndex: detected.endWordIndex,
+                                        }
+                                      : {}
+                                    : {
+                                        startParagraphIndex: undefined,
+                                        startWordIndex: undefined,
+                                        endParagraphIndex: undefined,
+                                        endWordIndex: undefined,
+                                      }
                                   : {}),
                               });
                             }}
@@ -2777,24 +3121,12 @@ export function AslahReaderView({
               );
             })}
 
-            {/* پاراگراف‌های کتاب */}
-            {paragraphs.map((text, idx) => (
-              <p
-                key={idx}
-                ref={(el) => {
-                  paragraphRefs.current[idx] = el;
-                }}
-                style={{
-                  marginBottom:
-                    idx < paragraphs.length - 1
-                      ? `${settings.paragraphGapEm}em`
-                      : 0,
-                }}
-                className="whitespace-pre-wrap break-words"
-              >
-                {text}
-              </p>
-            ))}
+            {/* پاراگراف‌های کتاب (به‌صورت memoized تا هنگام تغییر رنگ/صوت/منوها بازرندر نشوند) */}
+            <BookParagraphList
+              paragraphs={paragraphs}
+              paragraphGapEm={settings.paragraphGapEm}
+              paragraphRefs={paragraphRefs}
+            />
           </article>
         </div>
       </div>

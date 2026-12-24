@@ -345,7 +345,12 @@ export default function App() {
   }, [aslahPositions]);
 
   useEffect(() => {
-    saveAslahSettings(aslahSettings);
+    const timer = window.setTimeout(() => {
+      saveAslahSettings(aslahSettings);
+    }, 220);
+    return () => {
+      window.clearTimeout(timer);
+    };
   }, [aslahSettings]);
 
   useEffect(() => {

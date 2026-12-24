@@ -103,6 +103,8 @@ export interface AslahSettings {
   thresholdHaloEnabled: boolean;
   /** ضخامت خطوط تراز (px) */
   thresholdThicknessPx: number;
+  /** حالت مگنت متن: چسبیدن خط بالا/پایین به لبه کامل خط متن در صورت رها شدن وسط سطر */
+  textMagnetEnabled: boolean;
 }
 
 export const DEFAULT_ASLAH_GITHUB_CONFIG: GitHubConfig = {
@@ -154,6 +156,7 @@ export const DEFAULT_ASLAH_SETTINGS: AslahSettings = {
   thresholdManualColor: '#0f766e',
   thresholdHaloEnabled: true,
   thresholdThicknessPx: 2,
+  textMagnetEnabled: true,
 };
 
 export const ASLAH_BOOKS_KEY = 'aslah_books_v1';
@@ -295,6 +298,10 @@ export function loadAslahSettings(): AslahSettings {
         typeof p.thresholdThicknessPx === 'number' && Number.isFinite(p.thresholdThicknessPx)
           ? Math.min(8, Math.max(1, Number(p.thresholdThicknessPx.toFixed(1))))
           : DEFAULT_ASLAH_SETTINGS.thresholdThicknessPx,
+      textMagnetEnabled:
+        typeof p.textMagnetEnabled === 'boolean'
+          ? p.textMagnetEnabled
+          : DEFAULT_ASLAH_SETTINGS.textMagnetEnabled,
     };
   } catch {
     return { ...DEFAULT_ASLAH_SETTINGS };
