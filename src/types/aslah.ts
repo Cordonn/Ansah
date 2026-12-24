@@ -40,6 +40,11 @@ export interface AslahVoiceNote {
   offsetY: number;
   /** مکانfallback بر حسب کل ارتفاع کانتینر (px) */
   fallbackY: number;
+  /** محدوده دقیق کلمه شروع و پایان تراز صوتی تا با تغییر فونت/اندازه/جهت گوشی همراه همان کلمات بماند */
+  startParagraphIndex?: number;
+  startWordIndex?: number;
+  endParagraphIndex?: number;
+  endWordIndex?: number;
   /** موقعیت افقی آزاد در بوم بی‌نهایت نسبت به مرکز متن (در صورت فعال بودن حالت قرارگیری آزاد) */
   freeWorldX?: number;
   /** مدت ضبط به ثانیه */

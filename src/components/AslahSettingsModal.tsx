@@ -192,6 +192,7 @@ export function AslahSettingsModal({
   const [fontError, setFontError] = useState('');
   const [busyFont, setBusyFont] = useState(false);
   const [isAdjusting, setIsAdjusting] = useState(false);
+  const [isPanelHeld, setIsPanelHeld] = useState(false);
   const [ansahCustomFontName, setAnsahCustomFontName] = useState<string | null>(
     null
   );
@@ -210,6 +211,8 @@ export function AslahSettingsModal({
   const adjustTimerRef = useRef<number | null>(null);
   const holdSlotTimerRef = useRef<number | null>(null);
   const holdTriggeredRef = useRef(false);
+  const touchHeldRef = useRef(false);
+  const pointerHeldRef = useRef(false);
 
   useRotatedScroll(scrollRef, isCssRotated, true);
 
@@ -232,7 +235,28 @@ export function AslahSettingsModal({
   }, [deleteModeSlotIdx, onClose]);
 
   useEffect(() => {
+    const releasePointer = (ev: PointerEvent) => {
+      if (ev.pointerType === 'touch') return;
+      if (pointerHeldRef.current) {
+        pointerHeldRef.current = false;
+        if (!touchHeldRef.current) setIsPanelHeld(false);
+      }
+    };
+    const releaseTouch = (ev: TouchEvent) => {
+      if (ev.touches.length === 0 && touchHeldRef.current) {
+        touchHeldRef.current = false;
+        if (!pointerHeldRef.current) setIsPanelHeld(false);
+      }
+    };
+    window.addEventListener('pointerup', releasePointer);
+    window.addEventListener('pointercancel', releasePointer);
+    window.addEventListener('touchend', releaseTouch);
+    window.addEventListener('touchcancel', releaseTouch);
     return () => {
+      window.removeEventListener('pointerup', releasePointer);
+      window.removeEventListener('pointercancel', releasePointer);
+      window.removeEventListener('touchend', releaseTouch);
+      window.removeEventListener('touchcancel', releaseTouch);
       if (adjustTimerRef.current !== null) {
         window.clearTimeout(adjustTimerRef.current);
       }
@@ -252,6 +276,8 @@ export function AslahSettingsModal({
       adjustTimerRef.current = null;
     }, 650);
   };
+
+  const isPeeking = isPanelHeld || isAdjusting;
 
   const update = (patch: Partial<AslahSettings>) => {
     flashPeekBehind();
@@ -364,10 +390,10 @@ export function AslahSettingsModal({
   return (
     <div
       style={{ fontFamily: DEFAULT_PERSIAN_FONT_STACK }}
-      className={`fixed inset-0 z-50 flex items-center justify-center transition-colors duration-200 ${
-        isAdjusting
-          ? 'bg-transparent backdrop-blur-none'
-          : 'bg-[#061412]/60 backdrop-blur-[2px]'
+      className={`fixed inset-0 z-50 flex items-center justify-center transition-colors ${
+        isPeeking
+          ? 'bg-transparent backdrop-blur-none duration-75'
+          : 'bg-[#061412]/60 backdrop-blur-[2px] duration-200'
       } ${isLandscape ? 'p-4' : 'p-5'}`}
       onClick={onClose}
     >
@@ -385,7 +411,9 @@ export function AslahSettingsModal({
           onClick={onClose}
           aria-label="بستن تنظیمات"
           title="بستن"
-          className="absolute -top-3.5 -left-3.5 z-20 inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-full border-2 border-[#163d38]/30 bg-white text-[#143934] shadow-xl transition-transform hover:scale-105 hover:bg-[#edf5f3] active:scale-95"
+          className={`absolute -top-3.5 -left-3.5 z-20 inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-full border-2 border-[#163d38]/30 bg-white text-[#143934] shadow-xl transition-all hover:scale-105 hover:bg-[#edf5f3] active:scale-95 ${
+            isPanelHeld ? 'opacity-15 duration-75' : 'opacity-100 duration-150'
+          }`}
         >
           <X className="h-5 w-5 stroke-[2.5]" aria-hidden="true" />
         </button>
@@ -395,13 +423,25 @@ export function AslahSettingsModal({
           aria-modal="true"
           aria-label="تنظیمات کتاب"
           style={{ fontFamily: DEFAULT_PERSIAN_FONT_STACK }}
+          onPointerDownCapture={(e) => {
+            if (e.pointerType !== 'touch') {
+              pointerHeldRef.current = true;
+              setIsPanelHeld(true);
+            }
+          }}
+          onTouchStartCapture={() => {
+            touchHeldRef.current = true;
+            setIsPanelHeld(true);
+          }}
           onClick={() => {
             if (deleteModeSlotIdx !== null) {
               setDeleteModeSlotIdx(null);
             }
           }}
-          className={`flex min-h-0 flex-1 flex-col overflow-hidden bg-white text-right text-[#143934] shadow-2xl transition-opacity duration-200 ${
-            isAdjusting ? 'opacity-20' : 'opacity-100'
+          className={`flex min-h-0 flex-1 flex-col overflow-hidden bg-white text-right text-[#143934] transition-opacity ${
+            isPeeking
+              ? 'opacity-[0.06] shadow-none duration-75'
+              : 'opacity-100 shadow-2xl duration-200'
           } ${isLandscape ? 'rounded-xl' : 'rounded-2xl'}`}
         >
           {/* سربرگ با ۵ آیکون خیلی کوچک و جمع‌وجور گوشی در یک سطر */}

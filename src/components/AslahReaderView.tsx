@@ -162,31 +162,120 @@ function measureWordWorldBounds(
   return measureRectWorldBounds(rect, articleRect, zoom, isCssRotated);
 }
 
-function computeBookmarkBounds(
-  bm: AslahBookmark,
+interface WordAnchoredBand {
+  paragraphIndex: number;
+  offsetY: number;
+  fallbackY: number;
+  topOffsetPx: number;
+  bottomOffsetPx: number;
+  bandShiftPx: number;
+  startParagraphIndex?: number;
+  startWordIndex?: number;
+  endParagraphIndex?: number;
+  endWordIndex?: number;
+}
+
+interface DetectedWordRange {
+  startParagraphIndex: number;
+  startWordIndex: number;
+  endParagraphIndex: number;
+  endWordIndex: number;
+  words: string[];
+}
+
+function detectWordRangeInBand(
+  bandTop: number,
+  bandBottom: number,
   pEls: (HTMLParagraphElement | null)[],
   paragraphTexts: string[],
   articleEl: HTMLElement | null,
   zoom: number,
   isCssRotated: boolean
+): DetectedWordRange | null {
+  const articleRect = articleEl?.getBoundingClientRect() ?? null;
+  if (!articleRect) return null;
+
+  const strictWords: { pIdx: number; wIdx: number; text: string }[] = [];
+  const looseWords: { pIdx: number; wIdx: number; text: string }[] = [];
+  const reusableRange = document.createRange();
+
+  for (let i = 0; i < pEls.length; i++) {
+    const el = pEls[i];
+    const pText = paragraphTexts[i];
+    if (!el || !pText) continue;
+    const pTop = el.offsetTop;
+    const pBottom = pTop + el.offsetHeight;
+    if (pBottom < bandTop - 8 || pTop > bandBottom + 8) continue;
+
+    const ranges = getWordCharRanges(pText);
+    for (let w = 0; w < ranges.length; w++) {
+      const wb = measureWordWorldBounds(
+        el,
+        ranges[w],
+        articleRect,
+        zoom,
+        isCssRotated,
+        reusableRange
+      );
+      if (!wb) continue;
+      const overlap = Math.min(wb.bottom, bandBottom) - Math.max(wb.top, bandTop);
+      const wordH = Math.max(1, wb.bottom - wb.top);
+      if (overlap > 0) {
+        const entry = {
+          pIdx: i,
+          wIdx: w,
+          text: pText.slice(ranges[w].start, ranges[w].end),
+        };
+        looseWords.push(entry);
+        if (overlap / wordH >= 0.3) {
+          strictWords.push(entry);
+        }
+      }
+    }
+  }
+
+  const picked = strictWords.length > 0 ? strictWords : looseWords;
+  if (picked.length === 0) return null;
+  const first = picked[0];
+  const last = picked[picked.length - 1];
+  return {
+    startParagraphIndex: first.pIdx,
+    startWordIndex: first.wIdx,
+    endParagraphIndex: last.pIdx,
+    endWordIndex: last.wIdx,
+    words: picked.map((w) => w.text),
+  };
+}
+
+function hasWordAnchor(item: WordAnchoredBand): boolean {
+  return (
+    typeof item.startParagraphIndex === 'number' &&
+    typeof item.startWordIndex === 'number' &&
+    typeof item.endParagraphIndex === 'number' &&
+    typeof item.endWordIndex === 'number'
+  );
+}
+
+function computeWordAnchoredBounds(
+  item: WordAnchoredBand,
+  pEls: (HTMLParagraphElement | null)[],
+  paragraphTexts: string[],
+  articleEl: HTMLElement | null,
+  zoom: number,
+  isCssRotated: boolean,
+  minHeight = 16
 ): { topY: number; bottomY: number } {
-  if (
-    typeof bm.startParagraphIndex === 'number' &&
-    typeof bm.startWordIndex === 'number' &&
-    typeof bm.endParagraphIndex === 'number' &&
-    typeof bm.endWordIndex === 'number' &&
-    articleEl
-  ) {
-    const startPEl = pEls[bm.startParagraphIndex];
-    const endPEl = pEls[bm.endParagraphIndex];
-    const startText = paragraphTexts[bm.startParagraphIndex] ?? '';
-    const endText = paragraphTexts[bm.endParagraphIndex] ?? '';
+  if (hasWordAnchor(item) && articleEl) {
+    const startPEl = pEls[item.startParagraphIndex!];
+    const endPEl = pEls[item.endParagraphIndex!];
+    const startText = paragraphTexts[item.startParagraphIndex!] ?? '';
+    const endText = paragraphTexts[item.endParagraphIndex!] ?? '';
     if (startPEl && endPEl && startText && endText) {
       const startRanges = getWordCharRanges(startText);
       const endRanges = getWordCharRanges(endText);
       if (startRanges.length > 0 && endRanges.length > 0) {
-        const sIdx = Math.max(0, Math.min(startRanges.length - 1, bm.startWordIndex));
-        const eIdx = Math.max(0, Math.min(endRanges.length - 1, bm.endWordIndex));
+        const sIdx = Math.max(0, Math.min(startRanges.length - 1, item.startWordIndex!));
+        const eIdx = Math.max(0, Math.min(endRanges.length - 1, item.endWordIndex!));
         const articleRect = articleEl.getBoundingClientRect();
         const range = document.createRange();
         const sBounds = measureWordWorldBounds(
@@ -209,17 +298,36 @@ function computeBookmarkBounds(
           const pad = 4;
           const topY = Math.min(sBounds.top, eBounds.top) - pad;
           const bottomY = Math.max(sBounds.bottom, eBounds.bottom) + pad;
-          return { topY, bottomY: Math.max(topY + 16, bottomY) };
+          return { topY, bottomY: Math.max(topY + minHeight, bottomY) };
         }
       }
     }
   }
-  const pEl = pEls[bm.paragraphIndex];
-  const anchorY = pEl ? pEl.offsetTop + bm.offsetY : bm.fallbackY;
-  const centerY = anchorY + bm.bandShiftPx;
-  const topY = centerY + bm.topOffsetPx;
-  const bottomY = centerY + bm.bottomOffsetPx;
-  return { topY, bottomY: Math.max(topY + 16, bottomY) };
+  const pEl = pEls[item.paragraphIndex];
+  const anchorY = pEl ? pEl.offsetTop + item.offsetY : item.fallbackY;
+  const centerY = anchorY + item.bandShiftPx;
+  const topY = centerY + item.topOffsetPx;
+  const bottomY = centerY + item.bottomOffsetPx;
+  return { topY, bottomY: Math.max(topY + minHeight, bottomY) };
+}
+
+function computeBookmarkBounds(
+  bm: AslahBookmark,
+  pEls: (HTMLParagraphElement | null)[],
+  paragraphTexts: string[],
+  articleEl: HTMLElement | null,
+  zoom: number,
+  isCssRotated: boolean
+): { topY: number; bottomY: number } {
+  return computeWordAnchoredBounds(
+    bm,
+    pEls,
+    paragraphTexts,
+    articleEl,
+    zoom,
+    isCssRotated,
+    16
+  );
 }
 
 export function AslahReaderView({
@@ -256,6 +364,9 @@ export function AslahReaderView({
   const [recordingOverlay, setRecordingOverlay] = useState<RecordingOverlay | null>(null);
   const [micNotice, setMicNotice] = useState('');
   const [noteAnchorsY, setNoteAnchorsY] = useState<Record<string, number>>({});
+  const [thresholdBounds, setThresholdBounds] = useState<
+    Record<string, { topY: number; bottomY: number }>
+  >({});
   const [fontReadyTick, setFontReadyTick] = useState(0);
   const [baseViewportW, setBaseViewportW] = useState(390);
   const [horizontalLocked, setHorizontalLocked] = useState<boolean>(() =>
@@ -579,18 +690,32 @@ export function AslahReaderView({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [settings.fontId, fontReadyTick]);
 
-  // بازمحاسبه مکان عمودی آیکون‌های صوت و محدوده کلمه‌ای نشانک‌های گرادیانی
+  // بازمحاسبه مکان عمودی آیکون‌های صوت و محدوده کلمه‌ای نشانک‌ها و خطوط ترازبندی
   const recomputeNoteAnchors = useCallback(() => {
+    const articleEl = articleRef.current;
+    const zoom = cameraRef.current.zoom;
+
     const nextNotes: Record<string, number> = {};
+    const nextThresholdBounds: Record<string, { topY: number; bottomY: number }> = {};
     for (const note of voiceNotes) {
       const pEl = paragraphRefs.current[note.paragraphIndex];
       nextNotes[note.id] = pEl ? pEl.offsetTop + note.offsetY : note.fallbackY;
+      if (hasWordAnchor(note)) {
+        nextThresholdBounds[note.id] = computeWordAnchoredBounds(
+          note,
+          paragraphRefs.current,
+          paragraphs,
+          articleEl,
+          zoom,
+          isCssRotated,
+          12
+        );
+      }
     }
     setNoteAnchorsY(nextNotes);
+    setThresholdBounds(nextThresholdBounds);
 
     const nextBmBounds: Record<string, { topY: number; bottomY: number }> = {};
-    const articleEl = articleRef.current;
-    const zoom = cameraRef.current.zoom;
     for (const bm of bookmarks) {
       nextBmBounds[bm.id] = computeBookmarkBounds(
         bm,
@@ -845,12 +970,32 @@ export function AslahReaderView({
           : pickRandomThresholdColor(previousColor);
       lastThresholdColorRef.current = color;
 
+      const detectedWords = settings.thresholdEnabled
+        ? detectWordRangeInBand(
+            meta.anchorY - 28,
+            meta.anchorY + 28,
+            paragraphRefs.current,
+            paragraphs,
+            articleRef.current,
+            cameraRef.current.zoom,
+            isCssRotated
+          )
+        : null;
+
       const newNote: AslahVoiceNote = {
         id,
         bookId: book.id,
         paragraphIndex: meta.paragraphIndex,
         offsetY: meta.offsetY,
         fallbackY: meta.anchorY,
+        ...(detectedWords
+          ? {
+              startParagraphIndex: detectedWords.startParagraphIndex,
+              startWordIndex: detectedWords.startWordIndex,
+              endParagraphIndex: detectedWords.endParagraphIndex,
+              endWordIndex: detectedWords.endWordIndex,
+            }
+          : {}),
         ...(typeof meta.freeWorldX === 'number'
           ? { freeWorldX: Math.round(meta.freeWorldX) }
           : {}),
@@ -877,7 +1022,9 @@ export function AslahReaderView({
     }
   }, [
     book.id,
+    isCssRotated,
     onAddVoiceNote,
+    paragraphs,
     settings.thresholdColorMode,
     settings.thresholdEnabled,
     settings.thresholdManualColor,
@@ -1272,7 +1419,7 @@ export function AslahReaderView({
     onDeleteVoiceNote(noteId);
   };
 
-  // کشیدن فوق‌العاده روان خط بالا، پایین یا کل نوار آستانه بدون رندر مجدد در حین حرکت
+  // کشیدن فوق‌العاده روان خط بالا، پایین یا کل نوار آستانه بدون رندر مجدد در حین حرکت + اتصال خودکار به کلمات محدوده
   const startThresholdDrag = (
     e: React.PointerEvent<HTMLElement>,
     note: AslahVoiceNote,
@@ -1295,15 +1442,18 @@ export function AslahReaderView({
       // Ignore if pointer capture is unsupported
     }
 
-    const baseAnchorY = noteAnchorsY[note.id] ?? note.fallbackY;
+    const currentBounds = hasWordAnchor(note) ? thresholdBounds[note.id] : undefined;
+    const baseAnchorY = currentBounds
+      ? (currentBounds.topY + currentBounds.bottomY) / 2
+      : (noteAnchorsY[note.id] ?? note.fallbackY);
     const bandEl = thresholdBandElsRef.current[note.id] ?? null;
     const widgetEl = voiceWidgetElsRef.current[note.id] ?? null;
 
     let lastX = e.clientX;
     let lastY = e.clientY;
-    let curTop = note.topOffsetPx;
-    let curBottom = note.bottomOffsetPx;
-    let curShift = note.bandShiftPx;
+    let curTop = currentBounds ? currentBounds.topY - baseAnchorY : note.topOffsetPx;
+    let curBottom = currentBounds ? currentBounds.bottomY - baseAnchorY : note.bottomOffsetPx;
+    let curShift = currentBounds ? 0 : note.bandShiftPx;
     let rafId: number | null = null;
     let moved = false;
 
@@ -1359,13 +1509,45 @@ export function AslahReaderView({
       window.removeEventListener('pointercancel', onUp);
 
       if (moved) {
-        if (part === 'top') {
-          onUpdateVoiceNote(note.id, { topOffsetPx: Math.round(curTop) });
-        } else if (part === 'bottom') {
-          onUpdateVoiceNote(note.id, { bottomOffsetPx: Math.round(curBottom) });
-        } else {
-          onUpdateVoiceNote(note.id, { bandShiftPx: Math.round(curShift) });
-        }
+        const finalCenterY = baseAnchorY + curShift;
+        const finalTop = finalCenterY + curTop;
+        const finalBottom = finalCenterY + curBottom;
+        const detected = detectWordRangeInBand(
+          finalTop,
+          finalBottom,
+          paragraphRefs.current,
+          paragraphs,
+          articleRef.current,
+          cameraRef.current.zoom,
+          isCssRotated
+        );
+        const wordPatch = detected
+          ? {
+              startParagraphIndex: detected.startParagraphIndex,
+              startWordIndex: detected.startWordIndex,
+              endParagraphIndex: detected.endParagraphIndex,
+              endWordIndex: detected.endWordIndex,
+            }
+          : {
+              startParagraphIndex: undefined,
+              startWordIndex: undefined,
+              endParagraphIndex: undefined,
+              endWordIndex: undefined,
+            };
+        const anchorPatch = currentBounds
+          ? {
+              ...wordPatch,
+              topOffsetPx: Math.round(curTop),
+              bottomOffsetPx: Math.round(curBottom),
+              bandShiftPx: Math.round(curShift),
+            }
+          : {
+              ...wordPatch,
+              ...(part === 'top' ? { topOffsetPx: Math.round(curTop) } : {}),
+              ...(part === 'bottom' ? { bottomOffsetPx: Math.round(curBottom) } : {}),
+              ...(part === 'band' ? { bandShiftPx: Math.round(curShift) } : {}),
+            };
+        onUpdateVoiceNote(note.id, anchorPatch);
       }
     };
 
@@ -1512,65 +1694,26 @@ export function AslahReaderView({
     const bandBottom = centerWorldY + draftBookmark.bottomOffsetPx;
 
     // تشخیص دقیق کلمه شروع و پایان داخل محدوده تراز تا هنگام تغییر اندازه فونت یا چرخش گوشی تا آخرین کلمه کشیده شود
+    const detected = detectWordRangeInBand(
+      bandTop,
+      bandBottom,
+      paragraphRefs.current,
+      paragraphs,
+      articleRef.current,
+      cameraRef.current.zoom,
+      isCssRotated
+    );
     let startParagraphIndex: number | undefined;
     let startWordIndex: number | undefined;
     let endParagraphIndex: number | undefined;
     let endWordIndex: number | undefined;
-    const strictWords: { pIdx: number; wIdx: number; text: string }[] = [];
-    const looseWords: { pIdx: number; wIdx: number; text: string }[] = [];
-
-    const articleEl = articleRef.current;
-    const articleRect = articleEl?.getBoundingClientRect() ?? null;
-    const zoom = cameraRef.current.zoom;
-    const reusableRange = document.createRange();
-
-    if (articleRect) {
-      for (let i = 0; i < paragraphRefs.current.length; i++) {
-        const el = paragraphRefs.current[i];
-        const pText = paragraphs[i];
-        if (!el || !pText) continue;
-        const pTop = el.offsetTop;
-        const pBottom = pTop + el.offsetHeight;
-        if (pBottom < bandTop - 8 || pTop > bandBottom + 8) continue;
-
-        const ranges = getWordCharRanges(pText);
-        for (let w = 0; w < ranges.length; w++) {
-          const wb = measureWordWorldBounds(
-            el,
-            ranges[w],
-            articleRect,
-            zoom,
-            isCssRotated,
-            reusableRange
-          );
-          if (!wb) continue;
-          const overlap = Math.min(wb.bottom, bandBottom) - Math.max(wb.top, bandTop);
-          const wordH = Math.max(1, wb.bottom - wb.top);
-          if (overlap > 0) {
-            const entry = {
-              pIdx: i,
-              wIdx: w,
-              text: pText.slice(ranges[w].start, ranges[w].end),
-            };
-            looseWords.push(entry);
-            if (overlap / wordH >= 0.3) {
-              strictWords.push(entry);
-            }
-          }
-        }
-      }
-    }
-
-    const pickedWords = strictWords.length > 0 ? strictWords : looseWords;
     let rawExcerpt = '';
-    if (pickedWords.length > 0) {
-      const first = pickedWords[0];
-      const last = pickedWords[pickedWords.length - 1];
-      startParagraphIndex = first.pIdx;
-      startWordIndex = first.wIdx;
-      endParagraphIndex = last.pIdx;
-      endWordIndex = last.wIdx;
-      rawExcerpt = pickedWords.map((w) => w.text).join(' ').replace(/\s+/g, ' ').trim();
+    if (detected) {
+      startParagraphIndex = detected.startParagraphIndex;
+      startWordIndex = detected.startWordIndex;
+      endParagraphIndex = detected.endParagraphIndex;
+      endWordIndex = detected.endWordIndex;
+      rawExcerpt = detected.words.join(' ').replace(/\s+/g, ' ').trim();
     } else {
       // پشتیبان در صورت نبود هم‌پوشانی مستقیم با کلمه
       const covered: string[] = [];
@@ -1680,45 +1823,59 @@ export function AslahReaderView({
           <ArrowRight className="h-4 w-4" aria-hidden="true" />
         </button>
 
-        <button
-          type="button"
+        <div
           data-aslah-control="true"
-          aria-pressed={horizontalLocked}
-          onClick={() => {
-            setHorizontalLocked((prev) => {
-              const next = !prev;
-              try {
-                window.localStorage.setItem(HORIZONTAL_LOCK_KEY, next ? '1' : '0');
-              } catch {
-                // Ignore storage quota errors
-              }
-              return next;
-            });
-          }}
-          aria-label={
-            horizontalLocked
-              ? 'باز کردن حرکت افقی و بزرگ‌نمایی'
-              : 'قفل کردن حرکت افقی و بزرگ‌نمایی (فقط بالا و پایین)'
-          }
-          title={
-            horizontalLocked
-              ? 'قفل فعال: فقط بالا و پایین (بدون چپ/راست و زوم)'
-              : 'قفل افقی و زوم (فقط بالا و پایین)'
-          }
-          className={`inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full backdrop-blur-[2px] transition-colors ${
+          className={`inline-flex items-center rounded-full border p-0.5 backdrop-blur-[3px] transition-all ${
             horizontalLocked
               ? isDarkBg
-                ? 'bg-white/90 text-[#143934] shadow-sm'
-                : 'bg-[#163d38]/85 text-white shadow-sm'
-              : subtleBtnClass
+                ? 'border-white/50 bg-white/92 text-[#143934] shadow-[0_4px_12px_rgba(0,0,0,0.45),0_1px_3px_rgba(0,0,0,0.28),inset_0_1px_0_rgba(255,255,255,0.95)]'
+                : 'border-[#0f2b27]/35 bg-[#163d38]/90 text-white shadow-[0_4px_12px_rgba(20,57,52,0.28),0_1px_3px_rgba(20,57,52,0.2),inset_0_1px_0_rgba(255,255,255,0.22)]'
+              : isDarkBg
+                ? 'border-white/25 bg-black/35 text-white/90 shadow-[0_4px_12px_rgba(0,0,0,0.4),0_1px_3px_rgba(0,0,0,0.24),inset_0_1px_0_rgba(255,255,255,0.18)]'
+                : 'border-[#143934]/18 bg-white/85 text-[#143934] shadow-[0_4px_12px_rgba(20,57,52,0.16),0_1px_3px_rgba(20,57,52,0.1),inset_0_1px_0_rgba(255,255,255,0.95)]'
           }`}
         >
-          {horizontalLocked ? (
-            <ArrowUpDown className="h-4 w-4" aria-hidden="true" />
-          ) : (
-            <MoveHorizontal className="h-4 w-4" aria-hidden="true" />
-          )}
-        </button>
+          <button
+            type="button"
+            aria-pressed={horizontalLocked}
+            onClick={() => {
+              setHorizontalLocked((prev) => {
+                const next = !prev;
+                try {
+                  window.localStorage.setItem(HORIZONTAL_LOCK_KEY, next ? '1' : '0');
+                } catch {
+                  // Ignore storage quota errors
+                }
+                return next;
+              });
+            }}
+            aria-label={
+              horizontalLocked
+                ? 'باز کردن حرکت افقی و بزرگ‌نمایی'
+                : 'قفل کردن حرکت افقی و بزرگ‌نمایی (فقط بالا و پایین)'
+            }
+            title={
+              horizontalLocked
+                ? 'قفل فعال: فقط بالا و پایین (بدون چپ/راست و زوم)'
+                : 'قفل افقی و زوم (فقط بالا و پایین)'
+            }
+            className={`inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full transition-colors ${
+              horizontalLocked
+                ? isDarkBg
+                  ? 'hover:bg-black/5'
+                  : 'hover:bg-white/15'
+                : isDarkBg
+                  ? 'hover:bg-white/15'
+                  : 'hover:bg-[#e3efec]'
+            }`}
+          >
+            {horizontalLocked ? (
+              <ArrowUpDown className="h-4 w-4" aria-hidden="true" />
+            ) : (
+              <MoveHorizontal className="h-4 w-4" aria-hidden="true" />
+            )}
+          </button>
+        </div>
       </div>
 
       {/* دکمه‌های مستقیم کوچک مکان و دفتر یادداشت داخل کپسول دایره‌ای (بالا چپ) */}
@@ -2121,16 +2278,27 @@ export function AslahReaderView({
 
             {/* صوت‌های ذخیره‌شده و خطوط آستانه همراه با متن روی بوم بی‌نهایت */}
             {voiceNotes.map((note) => {
-              const anchorY = noteAnchorsY[note.id] ?? note.fallbackY;
-              const centerY = anchorY + note.bandShiftPx;
-              const topY = centerY + note.topOffsetPx;
-              const bottomY = centerY + note.bottomOffsetPx;
+              const showThreshold =
+                note.hasThreshold || settings.thresholdEnabled;
+              const cachedThreshold =
+                showThreshold && hasWordAnchor(note)
+                  ? thresholdBounds[note.id]
+                  : undefined;
+              const fallbackAnchorY = noteAnchorsY[note.id] ?? note.fallbackY;
+              const fallbackCenterY = fallbackAnchorY + note.bandShiftPx;
+              const topY = cachedThreshold
+                ? cachedThreshold.topY
+                : fallbackCenterY + note.topOffsetPx;
+              const bottomY = cachedThreshold
+                ? cachedThreshold.bottomY
+                : fallbackCenterY + note.bottomOffsetPx;
+              const centerY = cachedThreshold
+                ? (topY + bottomY) / 2
+                : fallbackCenterY;
               const bandHeight = Math.max(12, bottomY - topY);
               const controlsVisible =
                 settings.playbackVisibility === 'visible' ||
                 expandedNoteId === note.id;
-              const showThreshold =
-                note.hasThreshold || settings.thresholdEnabled;
               const isPlaying = playingNoteId === note.id;
               const isUnlocked = !note.isLocked;
 
@@ -2245,9 +2413,26 @@ export function AslahReaderView({
                               type="button"
                               onClick={(e) => {
                                 e.stopPropagation();
+                                const detected = detectWordRangeInBand(
+                                  topY,
+                                  bottomY,
+                                  paragraphRefs.current,
+                                  paragraphs,
+                                  articleRef.current,
+                                  cameraRef.current.zoom,
+                                  isCssRotated
+                                );
                                 onUpdateVoiceNote(note.id, {
                                   isLocked: true,
                                   hasThreshold: true,
+                                  ...(detected
+                                    ? {
+                                        startParagraphIndex: detected.startParagraphIndex,
+                                        startWordIndex: detected.startWordIndex,
+                                        endParagraphIndex: detected.endParagraphIndex,
+                                        endWordIndex: detected.endWordIndex,
+                                      }
+                                    : {}),
                                 });
                               }}
                               aria-label="تایید و قفل تراز"
@@ -2396,9 +2581,29 @@ export function AslahReaderView({
                                 tabIndex={isOpen ? 0 : -1}
                                 onClick={(e) => {
                                   e.stopPropagation();
+                                  const nextLocked = !note.isLocked;
+                                  const detected = nextLocked
+                                    ? detectWordRangeInBand(
+                                        topY,
+                                        bottomY,
+                                        paragraphRefs.current,
+                                        paragraphs,
+                                        articleRef.current,
+                                        cameraRef.current.zoom,
+                                        isCssRotated
+                                      )
+                                    : null;
                                   onUpdateVoiceNote(note.id, {
-                                    isLocked: !note.isLocked,
+                                    isLocked: nextLocked,
                                     hasThreshold: true,
+                                    ...(detected
+                                      ? {
+                                          startParagraphIndex: detected.startParagraphIndex,
+                                          startWordIndex: detected.startWordIndex,
+                                          endParagraphIndex: detected.endParagraphIndex,
+                                          endWordIndex: detected.endWordIndex,
+                                        }
+                                      : {}),
                                   });
                                 }}
                                 aria-label={
@@ -2502,9 +2707,29 @@ export function AslahReaderView({
                             type="button"
                             onClick={(e) => {
                               e.stopPropagation();
+                              const nextLocked = !note.isLocked;
+                              const detected = nextLocked
+                                ? detectWordRangeInBand(
+                                    topY,
+                                    bottomY,
+                                    paragraphRefs.current,
+                                    paragraphs,
+                                    articleRef.current,
+                                    cameraRef.current.zoom,
+                                    isCssRotated
+                                  )
+                                : null;
                               onUpdateVoiceNote(note.id, {
-                                isLocked: !note.isLocked,
+                                isLocked: nextLocked,
                                 hasThreshold: true,
+                                ...(detected
+                                  ? {
+                                      startParagraphIndex: detected.startParagraphIndex,
+                                      startWordIndex: detected.startWordIndex,
+                                      endParagraphIndex: detected.endParagraphIndex,
+                                      endWordIndex: detected.endWordIndex,
+                                    }
+                                  : {}),
                               });
                             }}
                             aria-label={
