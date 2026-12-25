@@ -56,6 +56,8 @@ export interface AslahVoiceNote {
   hasThreshold: boolean;
   /** آیا تراز این صوت به‌صورت دستی توسط کاربر حذف شده است؟ */
   thresholdRemoved?: boolean;
+  /** آیا آیکون صوت روی نقطه شروع اولیه ضبط قفل بماند (نه وسط نوار تراز)؟ */
+  anchorAtStart?: boolean;
   /** فاصله خط بالا از مرکز آیکون صوت (منفی یعنی بالاتر) */
   topOffsetPx: number;
   /** فاصله خط پایین از مرکز آیکون صوت (مثبت یعنی پایین‌تر) */

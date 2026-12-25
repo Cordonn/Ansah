@@ -99,6 +99,7 @@ interface RecordingOverlay {
 
 interface LockedRecordingState {
   topWorldY: number;
+  dockAnchorLocalY: number;
   color: string;
   freeWorldX?: number;
   paragraphIndex: number;
@@ -744,10 +745,18 @@ export function AslahReaderView({
   }, [baseViewportW, settings.lineWidthPercent]);
 
   const computeLiveLockedDockWorldY = useCallback(
-    (cam: CameraState, topWorldY: number, clampToTop = true): number => {
+    (
+      cam: CameraState,
+      topWorldY: number,
+      clampToTop = true,
+      anchorLocalY?: number
+    ): number => {
       const vp = viewportRef.current;
       const viewH = vp ? vp.clientHeight : 760;
-      const targetWorldY = (viewH * 0.48 - cam.panY) / Math.max(MIN_ZOOM, cam.zoom);
+      const targetLocalY =
+        typeof anchorLocalY === 'number' ? anchorLocalY : viewH * 0.48;
+      const targetWorldY =
+        (targetLocalY - cam.panY) / Math.max(MIN_ZOOM, cam.zoom);
       return clampToTop ? Math.max(topWorldY + 28, targetWorldY) : targetWorldY;
     },
     []
@@ -765,7 +774,8 @@ export function AslahReaderView({
         const dockY = computeLiveLockedDockWorldY(
           next,
           locked.topWorldY,
-          locked.useThreshold
+          locked.useThreshold,
+          locked.dockAnchorLocalY
         );
         if (lockedDockElRef.current) {
           lockedDockElRef.current.style.top = `${dockY}px`;
@@ -1397,14 +1407,13 @@ export function AslahReaderView({
               paragraphWordRanges
             );
           }
-          const centerY = (finalTop + finalBottom) / 2;
-          const anchor = resolveParagraphAnchor(centerY);
           const newNote: AslahVoiceNote = {
             id,
             bookId: book.id,
-            paragraphIndex: anchor.paragraphIndex,
-            offsetY: anchor.offsetY,
-            fallbackY: centerY,
+            paragraphIndex: meta.paragraphIndex,
+            offsetY: meta.offsetY,
+            fallbackY: meta.anchorY,
+            anchorAtStart: true,
             ...(detectedWords
               ? {
                   startParagraphIndex: detectedWords.startParagraphIndex,
@@ -1419,8 +1428,8 @@ export function AslahReaderView({
             durationSec,
             color,
             hasThreshold: true,
-            topOffsetPx: Math.round(finalTop - centerY),
-            bottomOffsetPx: Math.round(finalBottom - centerY),
+            topOffsetPx: Math.round(finalTop - meta.anchorY),
+            bottomOffsetPx: Math.round(finalBottom - meta.anchorY),
             bandShiftPx: 0,
             isLocked: true,
             createdAt: Date.now(),
@@ -1543,8 +1552,18 @@ export function AslahReaderView({
       topWorldY = snapped.topY;
     }
 
+    const cam = cameraRef.current;
+    const viewH = viewportRef.current ? viewportRef.current.clientHeight : 760;
+    const startLocalY = meta.anchorY * cam.zoom + cam.panY;
+    // فاصله مرکز دکمه تیک تا مرکز دکمه میکروفون در داک قفل‌شده ۴۲px (در فضای بوم) است
+    const dockAnchorLocalY = Math.min(
+      viewH - 28,
+      Math.max(96, startLocalY + 42 * cam.zoom)
+    );
+
     const lockedState: LockedRecordingState = {
       topWorldY,
+      dockAnchorLocalY,
       color,
       ...(typeof meta.freeWorldX === 'number' ? { freeWorldX: meta.freeWorldX } : {}),
       paragraphIndex: meta.paragraphIndex,
@@ -2091,6 +2110,9 @@ export function AslahReaderView({
     const baseAnchorY = currentBounds
       ? (currentBounds.topY + currentBounds.bottomY) / 2
       : (noteAnchorsY[note.id] ?? note.fallbackY);
+    const widgetStartY = note.anchorAtStart
+      ? (noteAnchorsY[note.id] ?? note.fallbackY) + note.bandShiftPx
+      : baseAnchorY;
     const bandEl = thresholdBandElsRef.current[note.id] ?? null;
     const widgetEl = voiceWidgetElsRef.current[note.id] ?? null;
 
@@ -2112,7 +2134,11 @@ export function AslahReaderView({
         bandEl.style.height = `${height}px`;
       }
       if (part === 'band' && widgetEl) {
-        widgetEl.style.top = `${centerY}px`;
+        widgetEl.style.top = `${
+          note.anchorAtStart
+            ? widgetStartY + (currentBounds ? curShift : curShift - note.bandShiftPx)
+            : centerY
+        }px`;
       }
     };
 
@@ -2793,7 +2819,7 @@ export function AslahReaderView({
                     : '-translate-y-1/2'
                 }`}
               >
-                <div className="relative flex h-11 w-11 items-center justify-center">
+                <div className="relative flex h-9 w-9 items-center justify-center">
                   <div
                     ref={recordingLockBtnRef}
                     aria-hidden="true"
@@ -2821,7 +2847,7 @@ export function AslahReaderView({
                   </div>
                   <span
                     aria-hidden="true"
-                    className="absolute inset-0 animate-ping rounded-full bg-[#b91c1c]/20"
+                    className="absolute -inset-1 animate-ping rounded-full bg-[#b91c1c]/20"
                   />
                   <span className="relative flex h-9 w-9 items-center justify-center rounded-full bg-[#b91c1c]/15 text-[#b91c1c]/65">
                     <Mic className="h-4.5 w-4.5" aria-hidden="true" />
@@ -2835,7 +2861,8 @@ export function AslahReaderView({
               const dockWorldY = computeLiveLockedDockWorldY(
                 cameraRef.current,
                 lockedRecording.topWorldY,
-                lockedRecording.useThreshold
+                lockedRecording.useThreshold,
+                lockedRecording.dockAnchorLocalY
               );
               const isFree = typeof lockedRecording.freeWorldX === 'number';
               const anchorXStyle = isFree
@@ -2889,7 +2916,7 @@ export function AslahReaderView({
                     </>
                   )}
 
-                  {/* داک متحرک میکروفون + قفل بسته + دکمه تیک/ضربدر */}
+                  {/* داک متحرک میکروفون + قفل بسته + تیک زیر میکروفون و ضربدر رو به بیرون برگه */}
                   <div
                     ref={lockedDockElRef}
                     data-aslah-control="true"
@@ -2897,7 +2924,7 @@ export function AslahReaderView({
                       top: `${dockWorldY}px`,
                       ...anchorXStyle,
                     }}
-                    className={`pointer-events-auto absolute z-30 flex flex-col items-center gap-1.5 will-change-[top] ${
+                    className={`pointer-events-auto absolute z-30 flex w-9 flex-col items-center gap-1.5 will-change-[top] ${
                       isFree
                         ? '-translate-x-1/2 -translate-y-[calc(100%-18px)]'
                         : '-translate-y-[calc(100%-18px)]'
@@ -2924,8 +2951,8 @@ export function AslahReaderView({
                       <Mic className="relative h-4.5 w-4.5" aria-hidden="true" />
                     </span>
 
-                    {/* تیک ثبت و پایان ضبط + ضربدر لغو */}
-                    <div className="inline-flex items-center">
+                    {/* تیک دقیقاً زیر میکروفون + ضربدر لغو همیشه در سمت خالی و بیرونی برگه */}
+                    <div className="relative h-9 w-9 shrink-0">
                       <button
                         type="button"
                         onClick={(e) => {
@@ -2934,7 +2961,8 @@ export function AslahReaderView({
                             ? computeLiveLockedDockWorldY(
                                 cameraRef.current,
                                 lockedRecording.topWorldY,
-                                true
+                                true,
+                                lockedRecording.dockAnchorLocalY
                               )
                             : lockedRecording.topWorldY;
                           stopRecordingAndSave({
@@ -2973,7 +3001,11 @@ export function AslahReaderView({
                         }}
                         aria-label="لغو ضبط"
                         title="لغو ضبط"
-                        className="relative z-20 ms-1.5 inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-full bg-white text-[#b91c1c] shadow-md ring-1 ring-black/15 hover:bg-red-50 active:scale-95"
+                        className={`absolute top-1/2 z-20 inline-flex h-6 w-6 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full bg-white text-[#b91c1c] shadow-md ring-1 ring-black/15 hover:bg-red-50 active:scale-95 ${
+                          isFree && (lockedRecording.freeWorldX as number) < 0
+                            ? 'right-[calc(100%+6px)]'
+                            : 'left-[calc(100%+6px)]'
+                        }`}
                       >
                         <X className="h-3 w-3 stroke-[2.75]" aria-hidden="true" />
                       </button>
@@ -3300,6 +3332,7 @@ export function AslahReaderView({
               const centerY = cachedThreshold
                 ? (topY + bottomY) / 2
                 : fallbackCenterY;
+              const widgetY = note.anchorAtStart ? fallbackCenterY : centerY;
               const bandHeight = Math.max(12, bottomY - topY);
               const controlsVisible =
                 settings.playbackVisibility === 'visible' ||
@@ -3492,7 +3525,7 @@ export function AslahReaderView({
                       settings.playbackLayout === 'vertical';
                     const widgetStyle: React.CSSProperties = isFreePlaced
                       ? {
-                          top: centerY,
+                          top: widgetY,
                           left: `calc(50% + ${note.freeWorldX}px)`,
                           transform: isVerticalVisible
                             ? `translate(-50%, -18px) scale(${settings.audioControlsScale})`
@@ -3502,7 +3535,7 @@ export function AslahReaderView({
                             : 'center center',
                         }
                       : {
-                          top: centerY,
+                          top: widgetY,
                           left: '100%',
                           marginLeft: `${settings.audioIconGapPx}px`,
                           transform: isVerticalVisible
