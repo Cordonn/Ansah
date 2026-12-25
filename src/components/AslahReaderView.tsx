@@ -579,6 +579,8 @@ export function AslahReaderView({
   const lockedDashElRef = useRef<HTMLDivElement | null>(null);
   const lockedRecordingRef = useRef<LockedRecordingState | null>(null);
   lockedRecordingRef.current = lockedRecording;
+  const suppressLockedClickRef = useRef(false);
+  const lockedDragOriginRef = useRef<{ lx: number; ly: number } | null>(null);
   const recordingStartLocalRef = useRef<{ lx: number; ly: number } | null>(null);
   const jumpToLastPosRef = useRef<() => void>(() => {});
   const leftDrawerTapRef = useRef<{ count: number; lastTime: number }>({
@@ -1638,7 +1640,10 @@ export function AslahReaderView({
   const handleTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
     if (showSettings) return;
     const target = e.target as HTMLElement | null;
-    if (target && target.closest('[data-aslah-control="true"]')) return;
+    const isOnLockedDock = Boolean(
+      lockedRecordingRef.current && target?.closest('[data-aslah-locked-dock="true"]')
+    );
+    if (target && target.closest('[data-aslah-control="true"]') && !isOnLockedDock) return;
 
     cancelGlide();
     userInteractedRef.current = true;
@@ -1646,6 +1651,7 @@ export function AslahReaderView({
     if (e.touches.length === 2) {
       cancelHoldTimer();
       panDragRef.current = null;
+      lockedDragOriginRef.current = null;
       if (mediaRecorderRef.current && !lockedRecordingRef.current) {
         stopRecordingAndSave();
       }
@@ -1666,8 +1672,10 @@ export function AslahReaderView({
       const p = clientToLocal(e.touches[0].clientX, e.touches[0].clientY);
       panDragRef.current = { lastLx: p.lx, lastLy: p.ly, moved: false };
 
-      // در حالت ضبط قفل‌شده، فقط اجازه اسکرول آزاد داده می‌شود و ضبط جدید شروع نمی‌شود
+      // در حالت ضبط قفل‌شده، فقط اجازه اسکرول آزاد داده می‌شود (حتی از روی خود دکمه‌های قفل/ضبط/تیک/ضربدر)
       if (lockedRecordingRef.current) {
+        suppressLockedClickRef.current = false;
+        lockedDragOriginRef.current = isOnLockedDock ? { lx: p.lx, ly: p.ly } : null;
         cancelHoldTimer();
         return;
       }
@@ -1807,7 +1815,21 @@ export function AslahReaderView({
         }
       }
 
-      if (panDragRef.current.moved || Math.hypot(dx, dy) > 1.5) {
+      if (lockedDragOriginRef.current) {
+        const dragDist = Math.hypot(
+          p.lx - lockedDragOriginRef.current.lx,
+          p.ly - lockedDragOriginRef.current.ly
+        );
+        if (dragDist > 7) {
+          panDragRef.current.moved = true;
+          suppressLockedClickRef.current = true;
+        }
+      }
+
+      if (
+        panDragRef.current.moved ||
+        (!lockedDragOriginRef.current && Math.hypot(dx, dy) > 1.5)
+      ) {
         const cam = cameraRef.current;
         applyCameraImmediate({
           zoom: cam.zoom,
@@ -1846,6 +1868,12 @@ export function AslahReaderView({
           setCamera({ ...cameraRef.current });
           scheduleDwellCheck();
         }
+        if (suppressLockedClickRef.current) {
+          window.setTimeout(() => {
+            suppressLockedClickRef.current = false;
+          }, 400);
+        }
+        lockedDragOriginRef.current = null;
         panDragRef.current = null;
         holdActiveRef.current = null;
         return;
@@ -1868,7 +1896,10 @@ export function AslahReaderView({
   const handleMouseDown = (e: React.MouseEvent<HTMLDivElement>) => {
     if (e.button !== 0 || showSettings) return;
     const target = e.target as HTMLElement | null;
-    if (target && target.closest('[data-aslah-control="true"]')) return;
+    const isOnLockedDock = Boolean(
+      lockedRecordingRef.current && target?.closest('[data-aslah-locked-dock="true"]')
+    );
+    if (target && target.closest('[data-aslah-control="true"]') && !isOnLockedDock) return;
 
     cancelGlide();
     userInteractedRef.current = true;
@@ -1876,6 +1907,8 @@ export function AslahReaderView({
     mouseDownRef.current = { lastLx: p.lx, lastLy: p.ly, moved: false };
 
     if (lockedRecordingRef.current) {
+      suppressLockedClickRef.current = false;
+      lockedDragOriginRef.current = isOnLockedDock ? { lx: p.lx, ly: p.ly } : null;
       cancelHoldTimer();
       return;
     }
@@ -1961,7 +1994,21 @@ export function AslahReaderView({
       }
     }
 
-    if (mouseDownRef.current.moved) {
+    if (lockedDragOriginRef.current) {
+      const dragDist = Math.hypot(
+        p.lx - lockedDragOriginRef.current.lx,
+        p.ly - lockedDragOriginRef.current.ly
+      );
+      if (dragDist > 7) {
+        mouseDownRef.current.moved = true;
+        suppressLockedClickRef.current = true;
+      }
+    }
+
+    if (
+      mouseDownRef.current.moved ||
+      (lockedRecordingRef.current && !lockedDragOriginRef.current && Math.hypot(dx, dy) > 1.5)
+    ) {
       const cam = cameraRef.current;
       applyCameraImmediate({
         zoom: cam.zoom,
@@ -1978,6 +2025,12 @@ export function AslahReaderView({
         setCamera({ ...cameraRef.current });
         scheduleDwellCheck();
       }
+      if (suppressLockedClickRef.current) {
+        window.setTimeout(() => {
+          suppressLockedClickRef.current = false;
+        }, 400);
+      }
+      lockedDragOriginRef.current = null;
       mouseDownRef.current = null;
       holdActiveRef.current = null;
       return;
@@ -2920,11 +2973,12 @@ export function AslahReaderView({
                   <div
                     ref={lockedDockElRef}
                     data-aslah-control="true"
+                    data-aslah-locked-dock="true"
                     style={{
                       top: `${dockWorldY}px`,
                       ...anchorXStyle,
                     }}
-                    className={`pointer-events-auto absolute z-30 flex w-9 flex-col items-center gap-1.5 will-change-[top] ${
+                    className={`pointer-events-auto absolute z-30 flex w-9 touch-none flex-col items-center gap-1.5 will-change-[top] ${
                       isFree
                         ? '-translate-x-1/2 -translate-y-[48px]'
                         : '-translate-y-[48px]'
@@ -2957,6 +3011,10 @@ export function AslahReaderView({
                         type="button"
                         onClick={(e) => {
                           e.stopPropagation();
+                          if (suppressLockedClickRef.current) {
+                            suppressLockedClickRef.current = false;
+                            return;
+                          }
                           const bottomWorldY = lockedRecording.useThreshold
                             ? computeLiveLockedDockWorldY(
                                 cameraRef.current,
@@ -2991,6 +3049,10 @@ export function AslahReaderView({
                         type="button"
                         onClick={(e) => {
                           e.stopPropagation();
+                          if (suppressLockedClickRef.current) {
+                            suppressLockedClickRef.current = false;
+                            return;
+                          }
                           stopRecordingAndSave({
                             topWorldY: lockedRecording.topWorldY,
                             bottomWorldY: lockedRecording.topWorldY,
