@@ -7,6 +7,7 @@ import {
   ChevronLeft,
   GripHorizontal,
   Lock,
+  Magnet,
   MapPin,
   Mic,
   MoveHorizontal,
@@ -1269,6 +1270,7 @@ export function AslahReaderView({
     }) => {
       const rec = mediaRecorderRef.current;
       const meta = recordingMetaRef.current;
+      const zoomAtStop = cameraRef.current.zoom;
       lockedRecordingRef.current = null;
       setLockedRecording(null);
       setRecordingLockHover(false);
@@ -1333,7 +1335,7 @@ export function AslahReaderView({
               paragraphs,
               paragraphWordRanges,
               articleRef.current,
-              cameraRef.current.zoom,
+              zoomAtStop,
               isCssRotated,
               16
             );
@@ -1345,7 +1347,7 @@ export function AslahReaderView({
               paragraphRefs.current,
               paragraphs,
               articleRef.current,
-              cameraRef.current.zoom,
+              zoomAtStop,
               isCssRotated,
               paragraphWordRanges
             );
@@ -2441,7 +2443,10 @@ export function AslahReaderView({
       : paperWidthPx;
 
   // ناحیه لمس بسیار بزرگ و جبران‌شده با زوم برای گرفتن بسیار راحت خطوط تراز
-  const lineHitHalfPx = Math.max(26, Math.min(220, 28 / Math.max(0.12, camera.zoom)));
+  const lineHitHalfPx = Math.max(
+    26,
+    Math.min(220, 28 / Math.max(0.12, cameraRef.current.zoom))
+  );
 
   const subtleBtnClass = isDarkBg
     ? 'bg-black/25 text-white/75 hover:bg-black/45 hover:text-white'
@@ -2685,7 +2690,7 @@ export function AslahReaderView({
           ref={worldRef}
           dir="ltr"
           style={{
-            transform: `translate3d(${camera.panX}px, ${camera.panY}px, 0) scale(${camera.zoom})`,
+            transform: `translate3d(${cameraRef.current.panX}px, ${cameraRef.current.panY}px, 0) scale(${cameraRef.current.zoom})`,
             transformOrigin: '0 0',
           }}
           className="absolute top-0 left-0 h-0 w-0 will-change-transform"
@@ -2743,11 +2748,19 @@ export function AslahReaderView({
                     <span
                       className={`inline-flex h-9 w-9 items-center justify-center rounded-full border-2 shadow-lg transition-colors ${
                         recordingLockHover
-                          ? 'border-[#163d38] bg-[#163d38] text-white'
-                          : 'border-[#b91c1c]/40 bg-white/95 text-[#143934]'
+                          ? settings.textMagnetEnabled
+                            ? 'border-black/25 bg-white/95 text-neutral-700'
+                            : 'border-[#163d38] bg-[#163d38] text-white'
+                          : settings.textMagnetEnabled
+                            ? 'border-black/15 bg-white/75 text-neutral-500/70'
+                            : 'border-[#b91c1c]/40 bg-white/95 text-[#143934]'
                       }`}
                     >
-                      <Unlock className="h-4 w-4" />
+                      {settings.textMagnetEnabled ? (
+                        <Magnet className="h-3.5 w-3.5 opacity-75" aria-hidden="true" />
+                      ) : (
+                        <Unlock className="h-4 w-4" aria-hidden="true" />
+                      )}
                     </span>
                     <span
                       className="h-4 w-0 border-l-2 border-dashed border-[#b91c1c]/45"
@@ -2833,14 +2846,23 @@ export function AslahReaderView({
                         : '-translate-y-[calc(100%-18px)]'
                     }`}
                   >
-                    {/* قفل فعال بالای میکروفون */}
-                    <span
-                      style={{ backgroundColor: lockedRecording.color }}
-                      className="inline-flex h-6 w-6 items-center justify-center rounded-full text-white shadow-md ring-2 ring-white"
-                      aria-hidden="true"
-                    >
-                      <Lock className="h-3 w-3" />
-                    </span>
+                    {/* قفل فعال بالای میکروفون (در حالت فعال بودن مگنت، آهنربای ریز و بی‌رنگ نمایش داده می‌شود) */}
+                    {settings.textMagnetEnabled ? (
+                      <span
+                        className="inline-flex h-5 w-5 items-center justify-center rounded-full border border-black/15 bg-white/75 text-neutral-500/75 shadow-xs"
+                        aria-hidden="true"
+                      >
+                        <Magnet className="h-2.5 w-2.5" />
+                      </span>
+                    ) : (
+                      <span
+                        style={{ backgroundColor: lockedRecording.color }}
+                        className="inline-flex h-6 w-6 items-center justify-center rounded-full text-white shadow-md ring-2 ring-white"
+                        aria-hidden="true"
+                      >
+                        <Lock className="h-3 w-3" />
+                      </span>
+                    )}
 
                     {/* میکروفون در حال ضبط */}
                     <span
@@ -2890,7 +2912,7 @@ export function AslahReaderView({
                         }}
                         aria-label="لغو ضبط"
                         title="لغو ضبط"
-                        className="relative z-20 -ms-2.5 inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-full bg-white text-[#b91c1c] shadow-md ring-2 ring-white hover:bg-red-50 active:scale-95"
+                        className="relative z-20 ms-1.5 inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-full bg-white text-[#b91c1c] shadow-md ring-1 ring-black/15 hover:bg-red-50 active:scale-95"
                       >
                         <X className="h-3 w-3 stroke-[2.75]" aria-hidden="true" />
                       </button>
@@ -3187,7 +3209,7 @@ export function AslahReaderView({
                           }}
                           aria-label="انصراف"
                           title="لغو"
-                          className="relative z-20 -ms-2.5 inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-full bg-[#fee2e2] text-[#b91c1c] shadow-sm ring-2 ring-white hover:bg-[#fecaca] active:scale-95"
+                          className="relative z-20 ms-1.5 inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-full bg-[#fee2e2] text-[#b91c1c] shadow-sm ring-1 ring-black/10 hover:bg-[#fecaca] active:scale-95"
                         >
                           <X className="h-3 w-3 stroke-[2.75]" aria-hidden="true" />
                         </button>
@@ -3382,7 +3404,7 @@ export function AslahReaderView({
                               }}
                               aria-label="لغو تغییر تراز"
                               title="لغو"
-                              className="relative z-20 -ms-2.5 inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-full bg-[#fee2e2] text-[#b91c1c] shadow-sm ring-2 ring-white hover:bg-[#fecaca] active:scale-95"
+                              className="relative z-20 ms-1.5 inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-full bg-[#fee2e2] text-[#b91c1c] shadow-sm ring-1 ring-black/10 hover:bg-[#fecaca] active:scale-95"
                             >
                               <X className="h-3 w-3 stroke-[2.75]" aria-hidden="true" />
                             </button>
