@@ -1363,15 +1363,6 @@ export function AslahSettingsModal({
                     onChange={(next) => update({ audioFreePlacement: next })}
                   />
                 </div>
-
-                <div className="border-t border-[#e3eeeb] pt-2.5">
-                  <AslahToggle
-                    label="قفل صوت"
-                    description="هنگام ضبط، یک قفل بالای میکروفون می‌آید؛ با کشیدن روی آن تراز بالا می‌افتد و با اسکرول به پایین و زدن تیک، تراز پایین ثبت می‌شود."
-                    checked={settings.voiceLockModeEnabled}
-                    onChange={(next) => update({ voiceLockModeEnabled: next })}
-                  />
-                </div>
               </SectionCard>
             )}
 

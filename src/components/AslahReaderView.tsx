@@ -560,6 +560,7 @@ export function AslahReaderView({
   const draftBandElRef = useRef<HTMLDivElement | null>(null);
   const thresholdBandElsRef = useRef<Record<string, HTMLDivElement | null>>({});
   const voiceWidgetElsRef = useRef<Record<string, HTMLDivElement | null>>({});
+  const voiceEditSnapshotRef = useRef<Record<string, Partial<AslahVoiceNote>>>({});
   const recordingLockBtnRef = useRef<HTMLDivElement | null>(null);
   const lockedDockElRef = useRef<HTMLDivElement | null>(null);
   const lockedDashElRef = useRef<HTMLDivElement | null>(null);
@@ -756,7 +757,7 @@ export function AslahReaderView({
           lockedDockElRef.current.style.top = `${dockY}px`;
         }
         if (lockedDashElRef.current) {
-          lockedDashElRef.current.style.height = `${Math.max(16, dockY - locked.topWorldY)}px`;
+          lockedDashElRef.current.style.top = `${dockY}px`;
         }
       }
     },
@@ -1322,7 +1323,8 @@ export function AslahReaderView({
 
         if (lockedOverride && !lockedOverride.cancel) {
           let finalTop = lockedOverride.topWorldY;
-          let finalBottom = Math.max(finalTop + 20, lockedOverride.bottomWorldY);
+          let finalBottom = Math.max(finalTop + 16, lockedOverride.bottomWorldY);
+          let detectedWords: ReturnType<typeof detectWordRangeInBand> = null;
           if (settings.textMagnetEnabled) {
             const snapped = snapBoundsToTextLines(
               finalTop,
@@ -1333,23 +1335,23 @@ export function AslahReaderView({
               articleRef.current,
               cameraRef.current.zoom,
               isCssRotated,
-              20
+              16
             );
             finalTop = snapped.topY;
             finalBottom = snapped.bottomY;
+            detectedWords = detectWordRangeInBand(
+              finalTop,
+              finalBottom,
+              paragraphRefs.current,
+              paragraphs,
+              articleRef.current,
+              cameraRef.current.zoom,
+              isCssRotated,
+              paragraphWordRanges
+            );
           }
           const centerY = (finalTop + finalBottom) / 2;
           const anchor = resolveParagraphAnchor(centerY);
-          const detectedWords = detectWordRangeInBand(
-            finalTop,
-            finalBottom,
-            paragraphRefs.current,
-            paragraphs,
-            articleRef.current,
-            cameraRef.current.zoom,
-            isCssRotated,
-            paragraphWordRanges
-          );
           const newNote: AslahVoiceNote = {
             id,
             bookId: book.id,
@@ -1381,18 +1383,34 @@ export function AslahReaderView({
           return;
         }
 
-        const detectedWords = settings.thresholdEnabled
-          ? detectWordRangeInBand(
-              meta.anchorY - 28,
-              meta.anchorY + 28,
-              paragraphRefs.current,
-              paragraphs,
-              articleRef.current,
-              cameraRef.current.zoom,
-              isCssRotated,
-              paragraphWordRanges
-            )
-          : null;
+        let normalTop = meta.anchorY - 28;
+        let normalBottom = meta.anchorY + 28;
+        let detectedWords: ReturnType<typeof detectWordRangeInBand> = null;
+        if (settings.thresholdEnabled && settings.textMagnetEnabled) {
+          const snapped = snapBoundsToTextLines(
+            normalTop,
+            normalBottom,
+            paragraphRefs.current,
+            paragraphs,
+            paragraphWordRanges,
+            articleRef.current,
+            cameraRef.current.zoom,
+            isCssRotated,
+            16
+          );
+          normalTop = snapped.topY;
+          normalBottom = snapped.bottomY;
+          detectedWords = detectWordRangeInBand(
+            normalTop,
+            normalBottom,
+            paragraphRefs.current,
+            paragraphs,
+            articleRef.current,
+            cameraRef.current.zoom,
+            isCssRotated,
+            paragraphWordRanges
+          );
+        }
 
         const newNote: AslahVoiceNote = {
           id,
@@ -1414,8 +1432,8 @@ export function AslahReaderView({
           durationSec,
           color,
           hasThreshold: settings.thresholdEnabled,
-          topOffsetPx: -28,
-          bottomOffsetPx: 28,
+          topOffsetPx: settings.thresholdEnabled ? Math.round(normalTop - meta.anchorY) : -28,
+          bottomOffsetPx: settings.thresholdEnabled ? Math.round(normalBottom - meta.anchorY) : 28,
           bandShiftPx: 0,
           isLocked: !settings.thresholdEnabled,
           createdAt: Date.now(),
@@ -1465,7 +1483,7 @@ export function AslahReaderView({
     if (settings.textMagnetEnabled) {
       const snapped = snapBoundsToTextLines(
         meta.anchorY,
-        meta.anchorY + 24,
+        meta.anchorY + 16,
         paragraphRefs.current,
         paragraphs,
         paragraphWordRanges,
@@ -1618,12 +1636,11 @@ export function AslahReaderView({
   const handleTouchMove = (e: React.TouchEvent<HTMLDivElement>) => {
     if (showSettings) return;
 
-    // کشیدن انگشت به سمت قفل بالای آیکون ضبط در حالت «قفل صوت»
+    // کشیدن انگشت به سمت قفل بالای آیکون ضبط (همیشه فعال در صورت کشیدن روی قفل)
     if (
       e.touches.length === 1 &&
       mediaRecorderRef.current &&
-      !lockedRecordingRef.current &&
-      settings.voiceLockModeEnabled
+      !lockedRecordingRef.current
     ) {
       const p = clientToLocal(e.touches[0].clientX, e.touches[0].clientY);
       const startLocal = recordingStartLocalRef.current;
@@ -1823,11 +1840,7 @@ export function AslahReaderView({
   };
 
   const handleMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
-    if (
-      mediaRecorderRef.current &&
-      !lockedRecordingRef.current &&
-      settings.voiceLockModeEnabled
-    ) {
+    if (mediaRecorderRef.current && !lockedRecordingRef.current) {
       const p = clientToLocal(e.clientX, e.clientY);
       const startLocal = recordingStartLocalRef.current;
       const lockEl = recordingLockBtnRef.current;
@@ -2697,7 +2710,7 @@ export function AslahReaderView({
             }}
             className="absolute top-0 px-4 text-right"
           >
-            {/* نشانگر میکروفون + قفل بالای آن (در حالت «قفل صوت») */}
+            {/* نشانگر میکروفون + قفل همیشه نمایان بالای آن (فقط با کشیدن روی قفل فعال می‌شود) */}
             {recordingOverlay && !lockedRecording && (
               <div
                 aria-live="polite"
@@ -2720,29 +2733,27 @@ export function AslahReaderView({
                 }`}
               >
                 <div className="relative flex h-11 w-11 items-center justify-center">
-                  {settings.voiceLockModeEnabled && (
-                    <div
-                      ref={recordingLockBtnRef}
-                      aria-hidden="true"
-                      className={`absolute bottom-[calc(100%+20px)] left-1/2 flex -translate-x-1/2 flex-col items-center gap-1 transition-transform duration-150 ${
-                        recordingLockHover ? 'scale-125' : 'scale-100'
+                  <div
+                    ref={recordingLockBtnRef}
+                    aria-hidden="true"
+                    className={`absolute bottom-[calc(100%+20px)] left-1/2 flex -translate-x-1/2 flex-col items-center gap-1 transition-transform duration-150 ${
+                      recordingLockHover ? 'scale-125' : 'scale-100'
+                    }`}
+                  >
+                    <span
+                      className={`inline-flex h-9 w-9 items-center justify-center rounded-full border-2 shadow-lg transition-colors ${
+                        recordingLockHover
+                          ? 'border-[#163d38] bg-[#163d38] text-white'
+                          : 'border-[#b91c1c]/40 bg-white/95 text-[#143934]'
                       }`}
                     >
-                      <span
-                        className={`inline-flex h-9 w-9 items-center justify-center rounded-full border-2 shadow-lg transition-colors ${
-                          recordingLockHover
-                            ? 'border-[#163d38] bg-[#163d38] text-white'
-                            : 'border-[#b91c1c]/40 bg-white/95 text-[#143934]'
-                        }`}
-                      >
-                        <Unlock className="h-4 w-4" />
-                      </span>
-                      <span
-                        className="h-4 w-0 border-l-2 border-dashed border-[#b91c1c]/45"
-                        aria-hidden="true"
-                      />
-                    </div>
-                  )}
+                      <Unlock className="h-4 w-4" />
+                    </span>
+                    <span
+                      className="h-4 w-0 border-l-2 border-dashed border-[#b91c1c]/45"
+                      aria-hidden="true"
+                    />
+                  </div>
                   <span
                     aria-hidden="true"
                     className="absolute inset-0 animate-ping rounded-full bg-[#b91c1c]/20"
@@ -2754,7 +2765,7 @@ export function AslahReaderView({
               </div>
             )}
 
-            {/* حالت ضبط قفل‌شده: تراز بالایی ثابت + خط‌چین متصل به متن + داک متحرک میکروفون، قفل و دکمه تیک */}
+            {/* حالت ضبط قفل‌شده: تراز بالایی ثابت + خط‌چین افقی از تیک میکروفون + داک متحرک میکروفون، قفل و تیک/ضربدر */}
             {lockedRecording && (() => {
               const dockWorldY = computeLiveLockedDockWorldY(
                 cameraRef.current,
@@ -2764,6 +2775,20 @@ export function AslahReaderView({
               const anchorXStyle = isFree
                 ? { left: `calc(50% + ${lockedRecording.freeWorldX}px)` }
                 : { left: '100%', marginLeft: `${settings.audioIconGapPx}px` };
+
+              const dashStyle: React.CSSProperties = isFree
+                ? {
+                    top: `${dockWorldY}px`,
+                    borderColor: lockedRecording.color,
+                    left: `min(calc(50% - ${Math.round(thresholdWidthPx / 2)}px), calc(50% + ${lockedRecording.freeWorldX}px))`,
+                    right: `min(calc(50% - ${Math.round(thresholdWidthPx / 2)}px), calc(50% - ${lockedRecording.freeWorldX}px))`,
+                  }
+                : {
+                    top: `${dockWorldY}px`,
+                    borderColor: lockedRecording.color,
+                    left: `calc(50% - ${Math.round(thresholdWidthPx / 2)}px)`,
+                    right: `-${settings.audioIconGapPx + 18}px`,
+                  };
 
               return (
                 <>
@@ -2786,27 +2811,15 @@ export function AslahReaderView({
                     />
                   </div>
 
-                  {/* خط‌چین عمودی متصل‌کننده متن اصلی (تراز بالا) به میکروفون قفل‌شده */}
+                  {/* خط‌چین افقی از تیک میکروفون روی عرض متن */}
                   <div
                     ref={lockedDashElRef}
                     aria-hidden="true"
-                    style={{
-                      top: lockedRecording.topWorldY,
-                      height: `${Math.max(16, dockWorldY - lockedRecording.topWorldY)}px`,
-                      borderColor: lockedRecording.color,
-                      ...(isFree
-                        ? { left: `calc(50% + ${lockedRecording.freeWorldX}px)` }
-                        : {
-                            left: '100%',
-                            marginLeft: `${settings.audioIconGapPx + 18}px`,
-                          }),
-                    }}
-                    className={`pointer-events-none absolute z-20 w-0 border-l-2 border-dashed opacity-85 ${
-                      isFree ? '-translate-x-1/2' : ''
-                    }`}
+                    style={dashStyle}
+                    className="pointer-events-none absolute z-20 h-0 border-t-2 border-dashed opacity-90 will-change-[top]"
                   />
 
-                  {/* داک متحرک میکروفون + قفل + دکمه تیک پایین (با اسکرول به پایین می‌آید) */}
+                  {/* داک متحرک میکروفون + قفل + دکمه تیک/ضربدر درهم‌رفته (هم‌تراز با خط‌چین افقی) */}
                   <div
                     ref={lockedDockElRef}
                     data-aslah-control="true"
@@ -2815,7 +2828,9 @@ export function AslahReaderView({
                       ...anchorXStyle,
                     }}
                     className={`pointer-events-auto absolute z-30 flex flex-col items-center gap-1.5 will-change-[top] ${
-                      isFree ? '-translate-x-1/2 -translate-y-1/2' : '-translate-y-1/2'
+                      isFree
+                        ? '-translate-x-1/2 -translate-y-[calc(100%-18px)]'
+                        : '-translate-y-[calc(100%-18px)]'
                     }`}
                   >
                     {/* قفل فعال بالای میکروفون */}
@@ -2839,8 +2854,8 @@ export function AslahReaderView({
                       <Mic className="relative h-4.5 w-4.5" aria-hidden="true" />
                     </span>
 
-                    {/* تیک ثبت تراز پایینی و پایان ضبط + دکمه کوچک انصراف */}
-                    <div className="flex items-center gap-1">
+                    {/* تیک ثبت تراز پایینی + ضربدر کوچک درهم‌رفته با تیک */}
+                    <div className="inline-flex items-center">
                       <button
                         type="button"
                         onClick={(e) => {
@@ -2858,7 +2873,7 @@ export function AslahReaderView({
                         }}
                         aria-label="ثبت تراز پایین و پایان ضبط"
                         title="ثبت تراز پایین و ذخیره ضبط"
-                        className="inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-full bg-[#15803d] text-white shadow-lg ring-2 ring-white hover:bg-[#166534] active:scale-95"
+                        className="relative z-10 inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-full bg-[#15803d] text-white shadow-lg ring-2 ring-white hover:bg-[#166534] active:scale-95"
                       >
                         <Check className="h-5 w-5 stroke-[2.5]" aria-hidden="true" />
                       </button>
@@ -2875,9 +2890,9 @@ export function AslahReaderView({
                         }}
                         aria-label="لغو ضبط"
                         title="لغو ضبط"
-                        className="inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-full bg-white/95 text-[#b91c1c] shadow-md ring-1 ring-black/15 hover:bg-red-50"
+                        className="relative z-20 -ms-2.5 inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-full bg-white text-[#b91c1c] shadow-md ring-2 ring-white hover:bg-red-50 active:scale-95"
                       >
-                        <X className="h-3.5 w-3.5" aria-hidden="true" />
+                        <X className="h-3 w-3 stroke-[2.75]" aria-hidden="true" />
                       </button>
                     </div>
                   </div>
@@ -3126,8 +3141,7 @@ export function AslahReaderView({
                         className="h-8 w-56 rounded-full border border-pink-300 bg-white px-3 text-xs text-[#143934] shadow-md focus:border-purple-500 focus:outline-none"
                       />
                     )}
-                    <div className="flex items-center gap-2 rounded-full bg-white/95 px-2.5 py-1 shadow-lg ring-1 ring-black/15">
-
+                    <div className="flex items-center gap-1.5 rounded-full bg-white/95 px-2 py-1 shadow-lg ring-1 ring-black/15">
                       <button
                         type="button"
                         onClick={(e) => {
@@ -3149,32 +3163,35 @@ export function AslahReaderView({
                         <NotebookPen className="h-4.5 w-4.5" aria-hidden="true" />
                       </button>
 
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          handleConfirmSaveBookmark();
-                        }}
-                        aria-label="ذخیره نشانک"
-                        title="ثبت در نشانک‌های اصلح"
-                        style={{ background: grad.lineGradient }}
-                        className="inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-full text-white shadow-sm hover:brightness-105"
-                      >
-                        <Check className="h-5 w-5 stroke-[2.5]" aria-hidden="true" />
-                      </button>
+                      {/* دکمه تیک و ضربدر کوچک درهم‌رفته */}
+                      <div className="inline-flex items-center">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleConfirmSaveBookmark();
+                          }}
+                          aria-label="ذخیره نشانک"
+                          title="ثبت در نشانک‌های اصلح"
+                          style={{ background: grad.lineGradient }}
+                          className="relative z-10 inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-full text-white shadow-sm ring-2 ring-white hover:brightness-105 active:scale-95"
+                        >
+                          <Check className="h-5 w-5 stroke-[2.5]" aria-hidden="true" />
+                        </button>
 
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setDraftBookmark(null);
-                        }}
-                        aria-label="انصراف"
-                        title="لغو"
-                        className="inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-full bg-[#fee2e2] text-[#b91c1c] hover:bg-[#fecaca]"
-                      >
-                        <X className="h-4.5 w-4.5" aria-hidden="true" />
-                      </button>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setDraftBookmark(null);
+                          }}
+                          aria-label="انصراف"
+                          title="لغو"
+                          className="relative z-20 -ms-2.5 inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-full bg-[#fee2e2] text-[#b91c1c] shadow-sm ring-2 ring-white hover:bg-[#fecaca] active:scale-95"
+                        >
+                          <X className="h-3 w-3 stroke-[2.75]" aria-hidden="true" />
+                        </button>
+                      </div>
                     </div>
                   </div>
                 </div>
@@ -3307,12 +3324,13 @@ export function AslahReaderView({
                             </button>
                           </div>
 
-                          {/* پایین: فقط تیک تایید و قفل (دکمه انتقال فقط در بالا) */}
-                          <div className="absolute -bottom-14 left-1/2 z-30 flex -translate-x-1/2 items-center rounded-full bg-white/95 p-1 shadow-lg ring-1 ring-black/15">
+                          {/* پایین: تیک تایید و ضربدر کوچک انصراف درهم‌رفته */}
+                          <div className="absolute -bottom-14 left-1/2 z-30 inline-flex -translate-x-1/2 items-center rounded-full bg-white/95 p-1 shadow-lg ring-1 ring-black/15">
                             <button
                               type="button"
                               onClick={(e) => {
                                 e.stopPropagation();
+                                delete voiceEditSnapshotRef.current[note.id];
                                 const detected = settings.textMagnetEnabled
                                   ? detectWordRangeInBand(
                                       topY,
@@ -3347,9 +3365,26 @@ export function AslahReaderView({
                               }}
                               aria-label="تایید و قفل تراز"
                               title="تایید ترازبندی"
-                              className="inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-full bg-[#15803d] text-white shadow-sm hover:bg-[#166534]"
+                              className="relative z-10 inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-full bg-[#15803d] text-white shadow-sm ring-2 ring-white hover:bg-[#166534] active:scale-95"
                             >
                               <Check className="h-5 w-5 stroke-[2.5]" aria-hidden="true" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                const snap = voiceEditSnapshotRef.current[note.id];
+                                delete voiceEditSnapshotRef.current[note.id];
+                                onUpdateVoiceNote(note.id, {
+                                  ...(snap ?? {}),
+                                  isLocked: true,
+                                });
+                              }}
+                              aria-label="لغو تغییر تراز"
+                              title="لغو"
+                              className="relative z-20 -ms-2.5 inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-full bg-[#fee2e2] text-[#b91c1c] shadow-sm ring-2 ring-white hover:bg-[#fecaca] active:scale-95"
+                            >
+                              <X className="h-3 w-3 stroke-[2.75]" aria-hidden="true" />
                             </button>
                           </div>
                         </>
@@ -3493,6 +3528,20 @@ export function AslahReaderView({
                                 onClick={(e) => {
                                   e.stopPropagation();
                                   const nextLocked = !note.isLocked;
+                                  if (!nextLocked) {
+                                    voiceEditSnapshotRef.current[note.id] = {
+                                      topOffsetPx: note.topOffsetPx,
+                                      bottomOffsetPx: note.bottomOffsetPx,
+                                      bandShiftPx: note.bandShiftPx,
+                                      startParagraphIndex: note.startParagraphIndex,
+                                      startWordIndex: note.startWordIndex,
+                                      endParagraphIndex: note.endParagraphIndex,
+                                      endWordIndex: note.endWordIndex,
+                                      hasThreshold: note.hasThreshold,
+                                    };
+                                  } else {
+                                    delete voiceEditSnapshotRef.current[note.id];
+                                  }
                                   const detected =
                                     nextLocked && settings.textMagnetEnabled
                                       ? detectWordRangeInBand(
@@ -3702,6 +3751,20 @@ export function AslahReaderView({
                                 onClick={(e) => {
                                   e.stopPropagation();
                                   const nextLocked = !note.isLocked;
+                                  if (!nextLocked) {
+                                    voiceEditSnapshotRef.current[note.id] = {
+                                      topOffsetPx: note.topOffsetPx,
+                                      bottomOffsetPx: note.bottomOffsetPx,
+                                      bandShiftPx: note.bandShiftPx,
+                                      startParagraphIndex: note.startParagraphIndex,
+                                      startWordIndex: note.startWordIndex,
+                                      endParagraphIndex: note.endParagraphIndex,
+                                      endWordIndex: note.endWordIndex,
+                                      hasThreshold: note.hasThreshold,
+                                    };
+                                  } else {
+                                    delete voiceEditSnapshotRef.current[note.id];
+                                  }
                                   const detected =
                                     nextLocked && settings.textMagnetEnabled
                                       ? detectWordRangeInBand(
@@ -3795,6 +3858,20 @@ export function AslahReaderView({
                             onClick={(e) => {
                               e.stopPropagation();
                               const nextLocked = !note.isLocked;
+                              if (!nextLocked) {
+                                voiceEditSnapshotRef.current[note.id] = {
+                                  topOffsetPx: note.topOffsetPx,
+                                  bottomOffsetPx: note.bottomOffsetPx,
+                                  bandShiftPx: note.bandShiftPx,
+                                  startParagraphIndex: note.startParagraphIndex,
+                                  startWordIndex: note.startWordIndex,
+                                  endParagraphIndex: note.endParagraphIndex,
+                                  endWordIndex: note.endWordIndex,
+                                  hasThreshold: note.hasThreshold,
+                                };
+                              } else {
+                                delete voiceEditSnapshotRef.current[note.id];
+                              }
                               const detected =
                                 nextLocked && settings.textMagnetEnabled
                                   ? detectWordRangeInBand(

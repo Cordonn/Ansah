@@ -92,8 +92,6 @@ export interface AslahSettings {
   audioIconGapPx: number;
   /** قرارگیری آزاد آیکون صوت دقیقاً در محل نگه داشتن انگشت، بی‌توجه به متن */
   audioFreePlacement: boolean;
-  /** حالت قفل صوت هنگام ضبط: با کشیدن روی قفل بالای میکروفون تراز بالا ثبت می‌شود و با اسکرول و زدن تیک، تراز پایین بسته می‌شود */
-  voiceLockModeEnabled: boolean;
   /** تعیین آستانه دوخطی هنگام ضبط و روی صوت */
   thresholdEnabled: boolean;
   /** طول خط تراز: هم‌اندازه عرض متن یا دستی از وسط */
@@ -165,7 +163,6 @@ export const DEFAULT_ASLAH_SETTINGS: AslahSettings = {
   audioControlsScale: 1,
   audioIconGapPx: 14,
   audioFreePlacement: false,
-  voiceLockModeEnabled: false,
   thresholdEnabled: false,
   thresholdLengthMode: 'text-width',
   thresholdManualWidthPercent: 75,
@@ -308,7 +305,6 @@ export function loadAslahSettings(): AslahSettings {
           ? Math.min(260, Math.max(0, Math.round(p.audioIconGapPx)))
           : DEFAULT_ASLAH_SETTINGS.audioIconGapPx,
       audioFreePlacement: Boolean(p.audioFreePlacement),
-      voiceLockModeEnabled: Boolean(p.voiceLockModeEnabled),
       thresholdEnabled: Boolean(p.thresholdEnabled),
       thresholdLengthMode: p.thresholdLengthMode === 'manual' ? 'manual' : 'text-width',
       thresholdManualWidthPercent:
