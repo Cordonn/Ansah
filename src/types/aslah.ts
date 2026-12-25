@@ -92,6 +92,8 @@ export interface AslahSettings {
   audioIconGapPx: number;
   /** قرارگیری آزاد آیکون صوت دقیقاً در محل نگه داشتن انگشت، بی‌توجه به متن */
   audioFreePlacement: boolean;
+  /** حالت قفل صوت هنگام ضبط: با کشیدن روی قفل بالای میکروفون تراز بالا ثبت می‌شود و با اسکرول و زدن تیک، تراز پایین بسته می‌شود */
+  voiceLockModeEnabled: boolean;
   /** تعیین آستانه دوخطی هنگام ضبط و روی صوت */
   thresholdEnabled: boolean;
   /** طول خط تراز: هم‌اندازه عرض متن یا دستی از وسط */
@@ -163,6 +165,7 @@ export const DEFAULT_ASLAH_SETTINGS: AslahSettings = {
   audioControlsScale: 1,
   audioIconGapPx: 14,
   audioFreePlacement: false,
+  voiceLockModeEnabled: false,
   thresholdEnabled: false,
   thresholdLengthMode: 'text-width',
   thresholdManualWidthPercent: 75,
@@ -305,6 +308,7 @@ export function loadAslahSettings(): AslahSettings {
           ? Math.min(260, Math.max(0, Math.round(p.audioIconGapPx)))
           : DEFAULT_ASLAH_SETTINGS.audioIconGapPx,
       audioFreePlacement: Boolean(p.audioFreePlacement),
+      voiceLockModeEnabled: Boolean(p.voiceLockModeEnabled),
       thresholdEnabled: Boolean(p.thresholdEnabled),
       thresholdLengthMode: p.thresholdLengthMode === 'manual' ? 'manual' : 'text-width',
       thresholdManualWidthPercent:
@@ -401,6 +405,10 @@ export interface AslahPreset {
   slotIndex?: number;
   name: string;
   orientation?: 'portrait' | 'landscape';
+  /** فاصله افقی دوربین از مرکز صفحه (بدون دخالت در موقعیت عمودی/طولی) */
+  cameraPanXOffset?: number;
+  /** میزان نزدیکی/دوری (زوم) به متن هنگام ذخیره */
+  cameraZoom?: number;
   settings: AslahSettings;
   createdAt: number;
 }
@@ -429,6 +437,12 @@ export function loadAslahPresetSlots(): (AslahPreset | null)[] {
           id: p.id,
           name: typeof p.name === 'string' ? p.name : '',
           orientation: p.orientation === 'landscape' ? 'landscape' : 'portrait',
+          ...(typeof p.cameraPanXOffset === 'number' && Number.isFinite(p.cameraPanXOffset)
+            ? { cameraPanXOffset: p.cameraPanXOffset }
+            : {}),
+          ...(typeof p.cameraZoom === 'number' && Number.isFinite(p.cameraZoom) && p.cameraZoom > 0
+            ? { cameraZoom: p.cameraZoom }
+            : {}),
           settings: { ...DEFAULT_ASLAH_SETTINGS, ...p.settings },
           createdAt: typeof p.createdAt === 'number' ? p.createdAt : Date.now(),
         };

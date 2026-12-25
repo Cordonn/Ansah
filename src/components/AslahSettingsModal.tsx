@@ -323,6 +323,8 @@ interface AslahSettingsModalProps {
   isCssRotated: boolean;
   hasBookmarks?: boolean;
   onApplyBookmarkStyleToAll?: (gradientId: string) => void;
+  getHorizontalCamera?: () => { panXOffset: number; zoom: number };
+  onApplyHorizontalCamera?: (next: { panXOffset?: number; zoom?: number }) => void;
   onOrientationChange: (next: 'portrait' | 'landscape') => void;
   onChange: (next: AslahSettings) => void;
   onClose: () => void;
@@ -335,6 +337,8 @@ export function AslahSettingsModal({
   isCssRotated,
   hasBookmarks = false,
   onApplyBookmarkStyleToAll,
+  getHorizontalCamera,
+  onApplyHorizontalCamera,
   onOrientationChange,
   onChange,
   onClose,
@@ -481,11 +485,18 @@ export function AslahSettingsModal({
   };
 
   const handleSaveSlot = (slotIdx: number) => {
+    const hCam = getHorizontalCamera?.();
     const nextPreset: AslahPreset = {
       id: `ap_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
       slotIndex: slotIdx,
       name: '',
       orientation,
+      ...(hCam
+        ? {
+            cameraPanXOffset: Math.round(hCam.panXOffset),
+            cameraZoom: Number(hCam.zoom.toFixed(4)),
+          }
+        : {}),
       settings: { ...settings },
       createdAt: Date.now(),
     };
@@ -503,6 +514,16 @@ export function AslahSettingsModal({
       onOrientationChange(preset.orientation);
     }
     onChange({ ...DEFAULT_ASLAH_SETTINGS, ...preset.settings });
+    if (
+      onApplyHorizontalCamera &&
+      (typeof preset.cameraPanXOffset === 'number' ||
+        typeof preset.cameraZoom === 'number')
+    ) {
+      onApplyHorizontalCamera({
+        panXOffset: preset.cameraPanXOffset,
+        zoom: preset.cameraZoom,
+      });
+    }
     setActivePresetId(preset.id);
   };
 
@@ -1340,6 +1361,15 @@ export function AslahSettingsModal({
                     description="هر جا روی صفحه نگه دارید، بی‌توجه به متن دقیقاً همان‌جا ثبت می‌شود."
                     checked={settings.audioFreePlacement}
                     onChange={(next) => update({ audioFreePlacement: next })}
+                  />
+                </div>
+
+                <div className="border-t border-[#e3eeeb] pt-2.5">
+                  <AslahToggle
+                    label="قفل صوت"
+                    description="هنگام ضبط، یک قفل بالای میکروفون می‌آید؛ با کشیدن روی آن تراز بالا می‌افتد و با اسکرول به پایین و زدن تیک، تراز پایین ثبت می‌شود."
+                    checked={settings.voiceLockModeEnabled}
+                    onChange={(next) => update({ voiceLockModeEnabled: next })}
                   />
                 </div>
               </SectionCard>

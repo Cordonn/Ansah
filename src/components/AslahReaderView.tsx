@@ -94,6 +94,14 @@ interface RecordingOverlay {
   offsetY: number;
 }
 
+interface LockedRecordingState {
+  topWorldY: number;
+  color: string;
+  freeWorldX?: number;
+  paragraphIndex: number;
+  offsetY: number;
+}
+
 const MIN_ZOOM = 0.02; // دور شدن بسیار زیاد در بیابان کاغذ (۲٪)
 const MAX_ZOOM = 6.0;  // بزرگ‌نمایی بسیار نزدیک (۶۰۰٪)
 const HORIZONTAL_LOCK_KEY = 'aslah_horizontal_lock_v1';
@@ -527,6 +535,8 @@ export function AslahReaderView({
   >('closed');
   const [playingNoteId, setPlayingNoteId] = useState<string | null>(null);
   const [recordingOverlay, setRecordingOverlay] = useState<RecordingOverlay | null>(null);
+  const [lockedRecording, setLockedRecording] = useState<LockedRecordingState | null>(null);
+  const [recordingLockHover, setRecordingLockHover] = useState(false);
   const [micNotice, setMicNotice] = useState('');
   const [noteAnchorsY, setNoteAnchorsY] = useState<Record<string, number>>({});
   const [thresholdBounds, setThresholdBounds] = useState<
@@ -537,8 +547,10 @@ export function AslahReaderView({
   const [horizontalLocked, setHorizontalLocked] = useState<boolean>(() =>
     loadHorizontalLock()
   );
-  // وضعیت منوی کشویی بالا چپ: بسته (فقط <) | همه ۳ آیکون | فقط دکمه یادداشت (پس از ۲ ثانیه)
-  const [leftDrawerStage, setLeftDrawerStage] = useState<'collapsed' | 'all' | 'note-only'>('collapsed');
+  // وضعیت منوی کشویی بالا چپ: بسته | نمایش قفل و یادداشت (۱ ضربه) | فقط یادداشت | نمایش کامل با مکان‌نما (۳ ضربه)
+  const [leftDrawerStage, setLeftDrawerStage] = useState<
+    'collapsed' | 'basic' | 'note-only' | 'all'
+  >('collapsed');
   const [camera, setCamera] = useState<CameraState>({ panX: 195, panY: 64, zoom: 1 });
 
   const viewportRef = useRef<HTMLDivElement | null>(null);
@@ -548,6 +560,17 @@ export function AslahReaderView({
   const draftBandElRef = useRef<HTMLDivElement | null>(null);
   const thresholdBandElsRef = useRef<Record<string, HTMLDivElement | null>>({});
   const voiceWidgetElsRef = useRef<Record<string, HTMLDivElement | null>>({});
+  const recordingLockBtnRef = useRef<HTMLDivElement | null>(null);
+  const lockedDockElRef = useRef<HTMLDivElement | null>(null);
+  const lockedDashElRef = useRef<HTMLDivElement | null>(null);
+  const lockedRecordingRef = useRef<LockedRecordingState | null>(null);
+  lockedRecordingRef.current = lockedRecording;
+  const recordingStartLocalRef = useRef<{ lx: number; ly: number } | null>(null);
+  const jumpToLastPosRef = useRef<() => void>(() => {});
+  const leftDrawerTapRef = useRef<{ count: number; lastTime: number }>({
+    count: 0,
+    lastTime: 0,
+  });
   const cameraRef = useRef<CameraState>(camera);
   const lockHorizontalRef = useRef<boolean>(horizontalLocked);
   lockHorizontalRef.current = horizontalLocked;
@@ -626,20 +649,23 @@ export function AslahReaderView({
     }
   }, []);
 
-  const openLeftDrawer = useCallback(() => {
-    clearDrawerTimers();
-    setLeftDrawerStage('all');
-    // پس از ۲ ثانیه دکمه قفل جهت و مکان‌نما بسته می‌شوند و فقط یادداشت می‌ماند
-    drawerStepTimerRef.current = window.setTimeout(() => {
-      drawerStepTimerRef.current = null;
-      setLeftDrawerStage('note-only');
-      // پس از ۱۰ ثانیه دیگر دکمه یادداشت هم بسته می‌شود و فقط فلش باقی می‌ماند
-      drawerCloseTimerRef.current = window.setTimeout(() => {
-        drawerCloseTimerRef.current = null;
-        setLeftDrawerStage('collapsed');
-      }, 10000);
-    }, 2000);
-  }, [clearDrawerTimers]);
+  const openLeftDrawer = useCallback(
+    (mode: 'basic' | 'all' = 'basic') => {
+      clearDrawerTimers();
+      setLeftDrawerStage(mode);
+      // پس از ۲ ثانیه دکمه قفل جهت (و مکان‌نما در حالت کامل) بسته می‌شوند و فقط یادداشت می‌ماند
+      drawerStepTimerRef.current = window.setTimeout(() => {
+        drawerStepTimerRef.current = null;
+        setLeftDrawerStage('note-only');
+        // پس از ۱۰ ثانیه دیگر دکمه یادداشت هم بسته می‌شود و فقط فلش باقی می‌ماند
+        drawerCloseTimerRef.current = window.setTimeout(() => {
+          drawerCloseTimerRef.current = null;
+          setLeftDrawerStage('collapsed');
+        }, 10000);
+      }, 2000);
+    },
+    [clearDrawerTimers]
+  );
 
   const clearVoiceDrawerTimers = useCallback(() => {
     for (const id of voiceDrawerTimersRef.current) {
@@ -685,13 +711,20 @@ export function AslahReaderView({
   }, [settings.playbackVisibility, closeVoiceDrawer]);
 
   const handleToggleLeftDrawer = useCallback(() => {
-    if (leftDrawerStage === 'all') {
-      clearDrawerTimers();
-      setLeftDrawerStage('collapsed');
-    } else {
-      openLeftDrawer();
+    const now = Date.now();
+    const prev = leftDrawerTapRef.current;
+    const count = now - prev.lastTime < 550 ? prev.count + 1 : 1;
+    leftDrawerTapRef.current = { count, lastTime: now };
+
+    if (count >= 3) {
+      leftDrawerTapRef.current = { count: 0, lastTime: 0 };
+      openLeftDrawer('all');
+      jumpToLastPosRef.current();
+      return;
     }
-  }, [clearDrawerTimers, leftDrawerStage, openLeftDrawer]);
+    // ۱ ضربه (یا در انتظار ضربه سوم): نمایش یادداشت و قفل حرکت عرضی
+    openLeftDrawer('basic');
+  }, [openLeftDrawer]);
 
   // عرض پایه کاغذ متن (بر حسب درصد تنظیم‌شده تا ۳ برابر عرض صفحه) — همیشه حول محور x=0 وسط‌چین می‌شود
   const paperWidthPx = useMemo(() => {
@@ -699,13 +732,36 @@ export function AslahReaderView({
     return Math.round(baseWidth * (settings.lineWidthPercent / 100));
   }, [baseViewportW, settings.lineWidthPercent]);
 
-  const applyCameraImmediate = useCallback((next: CameraState) => {
-    cameraRef.current = next;
-    const worldEl = worldRef.current;
-    if (worldEl) {
-      worldEl.style.transform = `translate3d(${next.panX}px, ${next.panY}px, 0) scale(${next.zoom})`;
-    }
-  }, []);
+  const computeLiveLockedDockWorldY = useCallback(
+    (cam: CameraState, topWorldY: number): number => {
+      const vp = viewportRef.current;
+      const viewH = vp ? vp.clientHeight : 760;
+      const targetWorldY = (viewH * 0.48 - cam.panY) / Math.max(MIN_ZOOM, cam.zoom);
+      return Math.max(topWorldY + 28, targetWorldY);
+    },
+    []
+  );
+
+  const applyCameraImmediate = useCallback(
+    (next: CameraState) => {
+      cameraRef.current = next;
+      const worldEl = worldRef.current;
+      if (worldEl) {
+        worldEl.style.transform = `translate3d(${next.panX}px, ${next.panY}px, 0) scale(${next.zoom})`;
+      }
+      const locked = lockedRecordingRef.current;
+      if (locked) {
+        const dockY = computeLiveLockedDockWorldY(next, locked.topWorldY);
+        if (lockedDockElRef.current) {
+          lockedDockElRef.current.style.top = `${dockY}px`;
+        }
+        if (lockedDashElRef.current) {
+          lockedDashElRef.current.style.height = `${Math.max(16, dockY - locked.topWorldY)}px`;
+        }
+      }
+    },
+    [computeLiveLockedDockWorldY]
+  );
 
   const commitCamera = useCallback(
     (next: CameraState) => {
@@ -1194,110 +1250,250 @@ export function AslahReaderView({
     };
   };
 
-  const stopRecordingAndSave = useCallback(() => {
-    const rec = mediaRecorderRef.current;
-    const meta = recordingMetaRef.current;
-    if (!rec || rec.state === 'inactive') {
-      setRecordingOverlay(null);
+  jumpToLastPosRef.current = () => {
+    if (!savedPosition) {
+      showTempNotice('هنوز موقعیتی ثبت نشده است.');
       return;
     }
+    handleJumpToLastPosition();
+  };
 
-    const finalizeOnStop = async () => {
-      const stream = mediaStreamRef.current;
-      if (stream) {
-        stream.getTracks().forEach((tr) => tr.stop());
-        mediaStreamRef.current = null;
-      }
-      mediaRecorderRef.current = null;
-      const chunks = recordedChunksRef.current;
-      recordedChunksRef.current = [];
-      recordingMetaRef.current = null;
-      setRecordingOverlay(null);
+  const stopRecordingAndSave = useCallback(
+    (lockedOverride?: {
+      topWorldY: number;
+      bottomWorldY: number;
+      color: string;
+      freeWorldX?: number;
+      cancel?: boolean;
+    }) => {
+      const rec = mediaRecorderRef.current;
+      const meta = recordingMetaRef.current;
+      lockedRecordingRef.current = null;
+      setLockedRecording(null);
+      setRecordingLockHover(false);
+      recordingStartLocalRef.current = null;
 
-      const durationSec = Math.max(
-        0.3,
-        Number(((Date.now() - recordStartTimeRef.current) / 1000).toFixed(1))
-      );
-      if (chunks.length === 0 || !meta) return;
-
-      const mimeType = rec.mimeType || 'audio/webm';
-      const blob = new Blob(chunks, { type: mimeType });
-      if (blob.size < 64) return;
-
-      const id = `vn_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
-      try {
-        await saveVoiceBlob(id, blob);
-      } catch {
-        showTempNotice('ذخیره صوت ناموفق بود.');
+      if (!rec || rec.state === 'inactive') {
+        setRecordingOverlay(null);
         return;
       }
 
-      const previousColor =
-        lastThresholdColorRef.current ??
-        (voiceNotes.length > 0 ? voiceNotes[voiceNotes.length - 1].color : null);
-      const color =
-        settings.thresholdColorMode === 'manual'
-          ? settings.thresholdManualColor
-          : pickRandomThresholdColor(previousColor);
-      lastThresholdColorRef.current = color;
+      const finalizeOnStop = async () => {
+        const stream = mediaStreamRef.current;
+        if (stream) {
+          stream.getTracks().forEach((tr) => tr.stop());
+          mediaStreamRef.current = null;
+        }
+        mediaRecorderRef.current = null;
+        const chunks = recordedChunksRef.current;
+        recordedChunksRef.current = [];
+        recordingMetaRef.current = null;
+        setRecordingOverlay(null);
 
-      const detectedWords = settings.thresholdEnabled
-        ? detectWordRangeInBand(
-            meta.anchorY - 28,
-            meta.anchorY + 28,
+        if (lockedOverride?.cancel) return;
+
+        const durationSec = Math.max(
+          0.3,
+          Number(((Date.now() - recordStartTimeRef.current) / 1000).toFixed(1))
+        );
+        if (chunks.length === 0 || !meta) return;
+
+        const mimeType = rec.mimeType || 'audio/webm';
+        const blob = new Blob(chunks, { type: mimeType });
+        if (blob.size < 64) return;
+
+        const id = `vn_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+        try {
+          await saveVoiceBlob(id, blob);
+        } catch {
+          showTempNotice('ذخیره صوت ناموفق بود.');
+          return;
+        }
+
+        const previousColor =
+          lastThresholdColorRef.current ??
+          (voiceNotes.length > 0 ? voiceNotes[voiceNotes.length - 1].color : null);
+        const color =
+          lockedOverride?.color ??
+          (settings.thresholdColorMode === 'manual'
+            ? settings.thresholdManualColor
+            : pickRandomThresholdColor(previousColor));
+        lastThresholdColorRef.current = color;
+
+        if (lockedOverride && !lockedOverride.cancel) {
+          let finalTop = lockedOverride.topWorldY;
+          let finalBottom = Math.max(finalTop + 20, lockedOverride.bottomWorldY);
+          if (settings.textMagnetEnabled) {
+            const snapped = snapBoundsToTextLines(
+              finalTop,
+              finalBottom,
+              paragraphRefs.current,
+              paragraphs,
+              paragraphWordRanges,
+              articleRef.current,
+              cameraRef.current.zoom,
+              isCssRotated,
+              20
+            );
+            finalTop = snapped.topY;
+            finalBottom = snapped.bottomY;
+          }
+          const centerY = (finalTop + finalBottom) / 2;
+          const anchor = resolveParagraphAnchor(centerY);
+          const detectedWords = detectWordRangeInBand(
+            finalTop,
+            finalBottom,
             paragraphRefs.current,
             paragraphs,
             articleRef.current,
             cameraRef.current.zoom,
-            isCssRotated
-          )
-        : null;
+            isCssRotated,
+            paragraphWordRanges
+          );
+          const newNote: AslahVoiceNote = {
+            id,
+            bookId: book.id,
+            paragraphIndex: anchor.paragraphIndex,
+            offsetY: anchor.offsetY,
+            fallbackY: centerY,
+            ...(detectedWords
+              ? {
+                  startParagraphIndex: detectedWords.startParagraphIndex,
+                  startWordIndex: detectedWords.startWordIndex,
+                  endParagraphIndex: detectedWords.endParagraphIndex,
+                  endWordIndex: detectedWords.endWordIndex,
+                }
+              : {}),
+            ...(typeof lockedOverride.freeWorldX === 'number'
+              ? { freeWorldX: Math.round(lockedOverride.freeWorldX) }
+              : {}),
+            durationSec,
+            color,
+            hasThreshold: true,
+            topOffsetPx: Math.round(finalTop - centerY),
+            bottomOffsetPx: Math.round(finalBottom - centerY),
+            bandShiftPx: 0,
+            isLocked: true,
+            createdAt: Date.now(),
+          };
+          onAddVoiceNote(newNote);
+          showTempNotice('ترازبندی و ضبط صوت ثبت شد.');
+          return;
+        }
 
-      const newNote: AslahVoiceNote = {
-        id,
-        bookId: book.id,
-        paragraphIndex: meta.paragraphIndex,
-        offsetY: meta.offsetY,
-        fallbackY: meta.anchorY,
-        ...(detectedWords
-          ? {
-              startParagraphIndex: detectedWords.startParagraphIndex,
-              startWordIndex: detectedWords.startWordIndex,
-              endParagraphIndex: detectedWords.endParagraphIndex,
-              endWordIndex: detectedWords.endWordIndex,
-            }
-          : {}),
-        ...(typeof meta.freeWorldX === 'number'
-          ? { freeWorldX: Math.round(meta.freeWorldX) }
-          : {}),
-        durationSec,
-        color,
-        hasThreshold: settings.thresholdEnabled,
-        topOffsetPx: -28,
-        bottomOffsetPx: 28,
-        bandShiftPx: 0,
-        isLocked: !settings.thresholdEnabled,
-        createdAt: Date.now(),
+        const detectedWords = settings.thresholdEnabled
+          ? detectWordRangeInBand(
+              meta.anchorY - 28,
+              meta.anchorY + 28,
+              paragraphRefs.current,
+              paragraphs,
+              articleRef.current,
+              cameraRef.current.zoom,
+              isCssRotated,
+              paragraphWordRanges
+            )
+          : null;
+
+        const newNote: AslahVoiceNote = {
+          id,
+          bookId: book.id,
+          paragraphIndex: meta.paragraphIndex,
+          offsetY: meta.offsetY,
+          fallbackY: meta.anchorY,
+          ...(detectedWords
+            ? {
+                startParagraphIndex: detectedWords.startParagraphIndex,
+                startWordIndex: detectedWords.startWordIndex,
+                endParagraphIndex: detectedWords.endParagraphIndex,
+                endWordIndex: detectedWords.endWordIndex,
+              }
+            : {}),
+          ...(typeof meta.freeWorldX === 'number'
+            ? { freeWorldX: Math.round(meta.freeWorldX) }
+            : {}),
+          durationSec,
+          color,
+          hasThreshold: settings.thresholdEnabled,
+          topOffsetPx: -28,
+          bottomOffsetPx: 28,
+          bandShiftPx: 0,
+          isLocked: !settings.thresholdEnabled,
+          createdAt: Date.now(),
+        };
+        onAddVoiceNote(newNote);
+        if (settings.thresholdEnabled) {
+          setExpandedNoteId(id);
+        }
       };
-      onAddVoiceNote(newNote);
-      if (settings.thresholdEnabled) {
-        setExpandedNoteId(id);
-      }
-    };
 
-    rec.addEventListener('stop', () => void finalizeOnStop(), { once: true });
-    try {
-      rec.stop();
-    } catch {
-      void finalizeOnStop();
+      rec.addEventListener('stop', () => void finalizeOnStop(), { once: true });
+      try {
+        rec.stop();
+      } catch {
+        void finalizeOnStop();
+      }
+    },
+    [
+      book.id,
+      isCssRotated,
+      onAddVoiceNote,
+      paragraphWordRanges,
+      paragraphs,
+      settings.textMagnetEnabled,
+      settings.thresholdColorMode,
+      settings.thresholdEnabled,
+      settings.thresholdManualColor,
+      showTempNotice,
+      voiceNotes,
+    ]
+  );
+
+  const engageRecordingLock = useCallback(() => {
+    if (lockedRecordingRef.current) return;
+    const meta = recordingMetaRef.current;
+    if (!meta || !mediaRecorderRef.current) return;
+
+    const previousColor =
+      lastThresholdColorRef.current ??
+      (voiceNotes.length > 0 ? voiceNotes[voiceNotes.length - 1].color : null);
+    const color =
+      settings.thresholdColorMode === 'manual'
+        ? settings.thresholdManualColor
+        : pickRandomThresholdColor(previousColor);
+
+    let topWorldY = meta.anchorY;
+    if (settings.textMagnetEnabled) {
+      const snapped = snapBoundsToTextLines(
+        meta.anchorY,
+        meta.anchorY + 24,
+        paragraphRefs.current,
+        paragraphs,
+        paragraphWordRanges,
+        articleRef.current,
+        cameraRef.current.zoom,
+        isCssRotated,
+        16
+      );
+      topWorldY = snapped.topY;
     }
+
+    const lockedState: LockedRecordingState = {
+      topWorldY,
+      color,
+      ...(typeof meta.freeWorldX === 'number' ? { freeWorldX: meta.freeWorldX } : {}),
+      paragraphIndex: meta.paragraphIndex,
+      offsetY: meta.offsetY,
+    };
+    lockedRecordingRef.current = lockedState;
+    setRecordingLockHover(false);
+    setLockedRecording(lockedState);
+    showTempNotice('ضبط قفل شد؛ پایین بروید و تیک را بزنید.');
   }, [
-    book.id,
     isCssRotated,
-    onAddVoiceNote,
+    paragraphWordRanges,
     paragraphs,
+    settings.textMagnetEnabled,
     settings.thresholdColorMode,
-    settings.thresholdEnabled,
     settings.thresholdManualColor,
     showTempNotice,
     voiceNotes,
@@ -1359,12 +1555,12 @@ export function AslahReaderView({
     if (e.touches.length === 2) {
       cancelHoldTimer();
       panDragRef.current = null;
-      if (mediaRecorderRef.current) {
+      if (mediaRecorderRef.current && !lockedRecordingRef.current) {
         stopRecordingAndSave();
       }
       const p1 = clientToLocal(e.touches[0].clientX, e.touches[0].clientY);
       const p2 = clientToLocal(e.touches[1].clientX, e.touches[1].clientY);
-      const dist = Math.hypot(p2.lx - p1.lx, p2.ly - p1.ly);
+      const dist = Math.max(10, Math.hypot(p2.lx - p1.lx, p2.ly - p1.ly));
       pinchRef.current = {
         lastDist: Math.max(10, dist),
         lastMidLx: (p1.lx + p2.lx) / 2,
@@ -1378,6 +1574,12 @@ export function AslahReaderView({
     if (e.touches.length === 1) {
       const p = clientToLocal(e.touches[0].clientX, e.touches[0].clientY);
       panDragRef.current = { lastLx: p.lx, lastLy: p.ly, moved: false };
+
+      // در حالت ضبط قفل‌شده، فقط اجازه اسکرول آزاد داده می‌شود و ضبط جدید شروع نمی‌شود
+      if (lockedRecordingRef.current) {
+        cancelHoldTimer();
+        return;
+      }
 
       const cam = cameraRef.current;
       const worldX = (p.lx - cam.panX) / cam.zoom;
@@ -1395,6 +1597,10 @@ export function AslahReaderView({
       holdTimerRef.current = window.setTimeout(() => {
         holdTimerRef.current = null;
         if (!holdActiveRef.current) return;
+        recordingStartLocalRef.current = {
+          lx: holdActiveRef.current.lx,
+          ly: holdActiveRef.current.ly,
+        };
         const meta: RecordingOverlay = {
           anchorY: holdActiveRef.current.worldY,
           ...(settings.audioFreePlacement
@@ -1411,6 +1617,40 @@ export function AslahReaderView({
 
   const handleTouchMove = (e: React.TouchEvent<HTMLDivElement>) => {
     if (showSettings) return;
+
+    // کشیدن انگشت به سمت قفل بالای آیکون ضبط در حالت «قفل صوت»
+    if (
+      e.touches.length === 1 &&
+      mediaRecorderRef.current &&
+      !lockedRecordingRef.current &&
+      settings.voiceLockModeEnabled
+    ) {
+      const p = clientToLocal(e.touches[0].clientX, e.touches[0].clientY);
+      const startLocal = recordingStartLocalRef.current;
+      const lockEl = recordingLockBtnRef.current;
+      let hitLock = false;
+      if (lockEl) {
+        const rect = lockEl.getBoundingClientRect();
+        const cx = e.touches[0].clientX;
+        const cy = e.touches[0].clientY;
+        hitLock =
+          cx >= rect.left - 18 &&
+          cx <= rect.right + 18 &&
+          cy >= rect.top - 18 &&
+          cy <= rect.bottom + 18;
+      }
+      if (!hitLock && startLocal && p.ly - startLocal.ly <= -46) {
+        hitLock = true;
+      }
+      if (hitLock) {
+        engageRecordingLock();
+      } else if (startLocal && p.ly - startLocal.ly <= -18) {
+        if (!recordingLockHover) setRecordingLockHover(true);
+      } else if (recordingLockHover) {
+        setRecordingLockHover(false);
+      }
+      return;
+    }
 
     // زوم و جابه‌جایی همزمان با دو انگشت
     if (e.touches.length === 2 && pinchRef.current) {
@@ -1454,8 +1694,12 @@ export function AslahReaderView({
       return;
     }
 
-    // جابه‌جایی آزاد در همه جهات با یک انگشت (تا زمانی که ضبط شروع نشده باشد)
-    if (e.touches.length === 1 && panDragRef.current && !mediaRecorderRef.current) {
+    // جابه‌جایی آزاد با یک انگشت (در حالت معمولی یا حین ضبط قفل‌شده برای انتخاب خط پایانی)
+    if (
+      e.touches.length === 1 &&
+      panDragRef.current &&
+      (!mediaRecorderRef.current || Boolean(lockedRecordingRef.current))
+    ) {
       const p = clientToLocal(e.touches[0].clientX, e.touches[0].clientY);
       const dx = p.lx - panDragRef.current.lastLx;
       const dy = p.ly - panDragRef.current.lastLy;
@@ -1506,6 +1750,16 @@ export function AslahReaderView({
     }
 
     if (e.touches.length === 0) {
+      if (lockedRecordingRef.current) {
+        // در حالت قفل صوت، برداشتن انگشت ضبط را متوقف نمی‌کند
+        if (panDragRef.current?.moved) {
+          setCamera({ ...cameraRef.current });
+          scheduleDwellCheck();
+        }
+        panDragRef.current = null;
+        holdActiveRef.current = null;
+        return;
+      }
       if (mediaRecorderRef.current) {
         stopRecordingAndSave();
         holdActiveRef.current = null;
@@ -1531,6 +1785,11 @@ export function AslahReaderView({
     const p = clientToLocal(e.clientX, e.clientY);
     mouseDownRef.current = { lastLx: p.lx, lastLy: p.ly, moved: false };
 
+    if (lockedRecordingRef.current) {
+      cancelHoldTimer();
+      return;
+    }
+
     const cam = cameraRef.current;
     const worldX = (p.lx - cam.panX) / cam.zoom;
     const worldY = (p.ly - cam.panY) / cam.zoom;
@@ -1547,6 +1806,10 @@ export function AslahReaderView({
     holdTimerRef.current = window.setTimeout(() => {
       holdTimerRef.current = null;
       if (!holdActiveRef.current) return;
+      recordingStartLocalRef.current = {
+        lx: holdActiveRef.current.lx,
+        ly: holdActiveRef.current.ly,
+      };
       mouseDownRef.current = null;
       void startRecordingAt({
         anchorY: holdActiveRef.current.worldY,
@@ -1560,7 +1823,41 @@ export function AslahReaderView({
   };
 
   const handleMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
-    if (!mouseDownRef.current || mediaRecorderRef.current) return;
+    if (
+      mediaRecorderRef.current &&
+      !lockedRecordingRef.current &&
+      settings.voiceLockModeEnabled
+    ) {
+      const p = clientToLocal(e.clientX, e.clientY);
+      const startLocal = recordingStartLocalRef.current;
+      const lockEl = recordingLockBtnRef.current;
+      let hitLock = false;
+      if (lockEl) {
+        const rect = lockEl.getBoundingClientRect();
+        hitLock =
+          e.clientX >= rect.left - 18 &&
+          e.clientX <= rect.right + 18 &&
+          e.clientY >= rect.top - 18 &&
+          e.clientY <= rect.bottom + 18;
+      }
+      if (!hitLock && startLocal && p.ly - startLocal.ly <= -46) {
+        hitLock = true;
+      }
+      if (hitLock) {
+        engageRecordingLock();
+      } else if (startLocal && p.ly - startLocal.ly <= -18) {
+        if (!recordingLockHover) setRecordingLockHover(true);
+      } else if (recordingLockHover) {
+        setRecordingLockHover(false);
+      }
+      return;
+    }
+
+    if (
+      !mouseDownRef.current ||
+      (mediaRecorderRef.current && !lockedRecordingRef.current)
+    )
+      return;
     const p = clientToLocal(e.clientX, e.clientY);
     const dx = p.lx - mouseDownRef.current.lastLx;
     const dy = p.ly - mouseDownRef.current.lastLy;
@@ -1590,6 +1887,15 @@ export function AslahReaderView({
   };
 
   const handleMouseUp = () => {
+    if (lockedRecordingRef.current) {
+      if (mouseDownRef.current?.moved) {
+        setCamera({ ...cameraRef.current });
+        scheduleDwellCheck();
+      }
+      mouseDownRef.current = null;
+      holdActiveRef.current = null;
+      return;
+    }
     if (mediaRecorderRef.current) {
       stopRecordingAndSave();
       holdActiveRef.current = null;
@@ -2150,7 +2456,7 @@ export function AslahReaderView({
         </button>
       </div>
 
-      {/* کشوی دایره‌ای بالا چپ با فلش < : قفل جهت، مکان‌نما و دفتر یادداشت (۲ ثانیه بسته شدن ۲ تای اول + ۱۰ ثانیه یادداشت) */}
+      {/* کشوی دایره‌ای بالا چپ: ۱ ضربه = یادداشت و قفل حرکت عرضی | ۳ ضربه = پیدا کردن آخرین نقطه */}
       <div
         data-aslah-control="true"
         dir="ltr"
@@ -2166,31 +2472,29 @@ export function AslahReaderView({
             e.stopPropagation();
             handleToggleLeftDrawer();
           }}
-          aria-expanded={leftDrawerStage === 'all'}
-          aria-label={
-            leftDrawerStage === 'all' ? 'بستن ابزارها' : 'باز کردن ابزارها'
-          }
-          title={
-            leftDrawerStage === 'all' ? 'بستن ابزارها' : 'ابزارها'
-          }
+          aria-expanded={leftDrawerStage === 'basic' || leftDrawerStage === 'all'}
+          aria-label="ابزارها (۱ ضربه: یادداشت و قفل عرضی، ۳ ضربه: آخرین موقعیت)"
+          title="۱ ضربه: یادداشت و قفل عرضی · ۳ ضربه: آخرین موقعیت"
           className={`inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full transition-colors ${
             isDarkBg ? 'hover:bg-white/15' : 'hover:bg-[#e3efec]'
           }`}
         >
           <ChevronLeft
             className={`h-4 w-4 transition-transform duration-300 ${
-              leftDrawerStage === 'all' ? 'rotate-180' : ''
+              leftDrawerStage === 'basic' || leftDrawerStage === 'all'
+                ? 'rotate-180'
+                : ''
             }`}
             aria-hidden="true"
           />
         </button>
 
-        {/* ۱ و ۲: قفل جهت افقی/زوم و پرش به آخرین موقعیت (پس از ۲ ثانیه به آرامی جمع می‌شوند) */}
+        {/* ۱: قفل حرکت عرضی و زوم (با ۱ ضربه یا ۳ ضربه باز می‌شود) */}
         <div
-          aria-hidden={leftDrawerStage !== 'all'}
+          aria-hidden={leftDrawerStage !== 'basic' && leftDrawerStage !== 'all'}
           className={`flex items-center overflow-hidden transition-all duration-500 ease-in-out ${
-            leftDrawerStage === 'all'
-              ? 'max-w-[80px] opacity-100'
+            leftDrawerStage === 'basic' || leftDrawerStage === 'all'
+              ? 'max-w-[40px] opacity-100'
               : 'pointer-events-none max-w-0 opacity-0'
           }`}
         >
@@ -2203,7 +2507,7 @@ export function AslahReaderView({
 
           <button
             type="button"
-            tabIndex={leftDrawerStage === 'all' ? 0 : -1}
+            tabIndex={leftDrawerStage === 'basic' || leftDrawerStage === 'all' ? 0 : -1}
             aria-pressed={horizontalLocked}
             onClick={(e) => {
               e.stopPropagation();
@@ -2216,7 +2520,7 @@ export function AslahReaderView({
                 }
                 return next;
               });
-              openLeftDrawer();
+              openLeftDrawer('basic');
             }}
             aria-label={
               horizontalLocked
@@ -2244,7 +2548,17 @@ export function AslahReaderView({
               <MoveHorizontal className="h-4 w-4" aria-hidden="true" />
             )}
           </button>
+        </div>
 
+        {/* ۲: پیدا کردن آخرین نقطه (فقط با ۳ ضربه سریع نمایش داده می‌شود و فوراً پرش می‌کند) */}
+        <div
+          aria-hidden={leftDrawerStage !== 'all'}
+          className={`flex items-center overflow-hidden transition-all duration-500 ease-in-out ${
+            leftDrawerStage === 'all'
+              ? 'max-w-[40px] opacity-100'
+              : 'pointer-events-none max-w-0 opacity-0'
+          }`}
+        >
           <span
             aria-hidden="true"
             className={`mx-0.5 h-4 w-px shrink-0 ${
@@ -2383,8 +2697,8 @@ export function AslahReaderView({
             }}
             className="absolute top-0 px-4 text-right"
           >
-            {/* نشانگر میکروفون کمرنگ + نبض ملایم هنگام ضبط */}
-            {recordingOverlay && (
+            {/* نشانگر میکروفون + قفل بالای آن (در حالت «قفل صوت») */}
+            {recordingOverlay && !lockedRecording && (
               <div
                 aria-live="polite"
                 style={
@@ -2406,6 +2720,29 @@ export function AslahReaderView({
                 }`}
               >
                 <div className="relative flex h-11 w-11 items-center justify-center">
+                  {settings.voiceLockModeEnabled && (
+                    <div
+                      ref={recordingLockBtnRef}
+                      aria-hidden="true"
+                      className={`absolute bottom-[calc(100%+20px)] left-1/2 flex -translate-x-1/2 flex-col items-center gap-1 transition-transform duration-150 ${
+                        recordingLockHover ? 'scale-125' : 'scale-100'
+                      }`}
+                    >
+                      <span
+                        className={`inline-flex h-9 w-9 items-center justify-center rounded-full border-2 shadow-lg transition-colors ${
+                          recordingLockHover
+                            ? 'border-[#163d38] bg-[#163d38] text-white'
+                            : 'border-[#b91c1c]/40 bg-white/95 text-[#143934]'
+                        }`}
+                      >
+                        <Unlock className="h-4 w-4" />
+                      </span>
+                      <span
+                        className="h-4 w-0 border-l-2 border-dashed border-[#b91c1c]/45"
+                        aria-hidden="true"
+                      />
+                    </div>
+                  )}
                   <span
                     aria-hidden="true"
                     className="absolute inset-0 animate-ping rounded-full bg-[#b91c1c]/20"
@@ -2416,6 +2753,137 @@ export function AslahReaderView({
                 </div>
               </div>
             )}
+
+            {/* حالت ضبط قفل‌شده: تراز بالایی ثابت + خط‌چین متصل به متن + داک متحرک میکروفون، قفل و دکمه تیک */}
+            {lockedRecording && (() => {
+              const dockWorldY = computeLiveLockedDockWorldY(
+                cameraRef.current,
+                lockedRecording.topWorldY
+              );
+              const isFree = typeof lockedRecording.freeWorldX === 'number';
+              const anchorXStyle = isFree
+                ? { left: `calc(50% + ${lockedRecording.freeWorldX}px)` }
+                : { left: '100%', marginLeft: `${settings.audioIconGapPx}px` };
+
+              return (
+                <>
+                  {/* تراز بالایی ثبت‌شده روی خط اصلی متن */}
+                  <div
+                    style={{
+                      top: lockedRecording.topWorldY,
+                      width: `${thresholdWidthPx}px`,
+                      left: '50%',
+                      transform: 'translateX(-50%)',
+                    }}
+                    className="pointer-events-none absolute z-20"
+                  >
+                    <div
+                      style={{
+                        height: Math.max(2, settings.thresholdThicknessPx),
+                        backgroundColor: lockedRecording.color,
+                      }}
+                      className="w-full rounded-full shadow-xs"
+                    />
+                  </div>
+
+                  {/* خط‌چین عمودی متصل‌کننده متن اصلی (تراز بالا) به میکروفون قفل‌شده */}
+                  <div
+                    ref={lockedDashElRef}
+                    aria-hidden="true"
+                    style={{
+                      top: lockedRecording.topWorldY,
+                      height: `${Math.max(16, dockWorldY - lockedRecording.topWorldY)}px`,
+                      borderColor: lockedRecording.color,
+                      ...(isFree
+                        ? { left: `calc(50% + ${lockedRecording.freeWorldX}px)` }
+                        : {
+                            left: '100%',
+                            marginLeft: `${settings.audioIconGapPx + 18}px`,
+                          }),
+                    }}
+                    className={`pointer-events-none absolute z-20 w-0 border-l-2 border-dashed opacity-85 ${
+                      isFree ? '-translate-x-1/2' : ''
+                    }`}
+                  />
+
+                  {/* داک متحرک میکروفون + قفل + دکمه تیک پایین (با اسکرول به پایین می‌آید) */}
+                  <div
+                    ref={lockedDockElRef}
+                    data-aslah-control="true"
+                    style={{
+                      top: `${dockWorldY}px`,
+                      ...anchorXStyle,
+                    }}
+                    className={`pointer-events-auto absolute z-30 flex flex-col items-center gap-1.5 will-change-[top] ${
+                      isFree ? '-translate-x-1/2 -translate-y-1/2' : '-translate-y-1/2'
+                    }`}
+                  >
+                    {/* قفل فعال بالای میکروفون */}
+                    <span
+                      style={{ backgroundColor: lockedRecording.color }}
+                      className="inline-flex h-6 w-6 items-center justify-center rounded-full text-white shadow-md ring-2 ring-white"
+                      aria-hidden="true"
+                    >
+                      <Lock className="h-3 w-3" />
+                    </span>
+
+                    {/* میکروفون در حال ضبط */}
+                    <span
+                      className="relative flex h-9 w-9 items-center justify-center rounded-full bg-[#b91c1c] text-white shadow-lg ring-2 ring-white"
+                      aria-live="polite"
+                    >
+                      <span
+                        aria-hidden="true"
+                        className="absolute inset-0 animate-ping rounded-full bg-[#b91c1c]/35"
+                      />
+                      <Mic className="relative h-4.5 w-4.5" aria-hidden="true" />
+                    </span>
+
+                    {/* تیک ثبت تراز پایینی و پایان ضبط + دکمه کوچک انصراف */}
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          const bottomWorldY = computeLiveLockedDockWorldY(
+                            cameraRef.current,
+                            lockedRecording.topWorldY
+                          );
+                          stopRecordingAndSave({
+                            topWorldY: lockedRecording.topWorldY,
+                            bottomWorldY,
+                            color: lockedRecording.color,
+                            freeWorldX: lockedRecording.freeWorldX,
+                          });
+                        }}
+                        aria-label="ثبت تراز پایین و پایان ضبط"
+                        title="ثبت تراز پایین و ذخیره ضبط"
+                        className="inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-full bg-[#15803d] text-white shadow-lg ring-2 ring-white hover:bg-[#166534] active:scale-95"
+                      >
+                        <Check className="h-5 w-5 stroke-[2.5]" aria-hidden="true" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          stopRecordingAndSave({
+                            topWorldY: lockedRecording.topWorldY,
+                            bottomWorldY: lockedRecording.topWorldY,
+                            color: lockedRecording.color,
+                            cancel: true,
+                          });
+                        }}
+                        aria-label="لغو ضبط"
+                        title="لغو ضبط"
+                        className="inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-full bg-white/95 text-[#b91c1c] shadow-md ring-1 ring-black/15 hover:bg-red-50"
+                      >
+                        <X className="h-3.5 w-3.5" aria-hidden="true" />
+                      </button>
+                    </div>
+                  </div>
+                </>
+              );
+            })()}
 
             {/* نشانک‌های گرادیانی ذخیره‌شده دفتر یادداشت روی متن */}
             {bookmarks.map((bm) => {
@@ -3062,13 +3530,13 @@ export function AslahReaderView({
                                 }}
                                 aria-label={
                                   note.isLocked
-                                    ? 'باز کردن قفل ترازبندی'
-                                    : 'قفل کردن ترازبندی'
+                                    ? 'ویرایش ترازبندی'
+                                    : 'تایید و قفل ترازبندی'
                                 }
                                 title={
                                   note.isLocked
-                                    ? 'باز کردن قفل جابه‌جایی تراز'
-                                    : 'قفل تراز'
+                                    ? 'ویرایش تراز'
+                                    : 'در حال ویرایش تراز'
                                 }
                                 style={{
                                   transform: isOpen
@@ -3081,11 +3549,7 @@ export function AslahReaderView({
                                     : 'bg-[#fef3c7] text-[#b45309]'
                                 } ${isOpen ? 'opacity-100' : 'opacity-0'}`}
                               >
-                                {note.isLocked ? (
-                                  <Lock className="h-4 w-4" aria-hidden="true" />
-                                ) : (
-                                  <Unlock className="h-4 w-4" aria-hidden="true" />
-                                )}
+                                <Pencil className="h-4 w-4" aria-hidden="true" />
                               </button>
                             )}
 
@@ -3277,13 +3741,13 @@ export function AslahReaderView({
                                 }}
                                 aria-label={
                                   note.isLocked
-                                    ? 'باز کردن قفل ترازبندی'
-                                    : 'قفل کردن ترازبندی'
+                                    ? 'ویرایش ترازبندی'
+                                    : 'تایید و قفل ترازبندی'
                                 }
                                 title={
                                   note.isLocked
-                                    ? 'باز کردن قفل جابه‌جایی تراز'
-                                    : 'قفل تراز'
+                                    ? 'ویرایش تراز'
+                                    : 'در حال ویرایش تراز'
                                 }
                                 className={`inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full ${
                                   note.isLocked
@@ -3291,11 +3755,7 @@ export function AslahReaderView({
                                     : 'bg-[#fef3c7] text-[#b45309]'
                                 }`}
                               >
-                                {note.isLocked ? (
-                                  <Lock className="h-4 w-4" aria-hidden="true" />
-                                ) : (
-                                  <Unlock className="h-4 w-4" aria-hidden="true" />
-                                )}
+                                <Pencil className="h-4 w-4" aria-hidden="true" />
                               </button>
                             </div>
                           )}
@@ -3372,13 +3832,13 @@ export function AslahReaderView({
                             }}
                             aria-label={
                               note.isLocked
-                                ? 'باز کردن قفل ترازبندی'
-                                : 'قفل کردن ترازبندی'
+                                ? 'ویرایش ترازبندی'
+                                : 'تایید و قفل ترازبندی'
                             }
                             title={
                               note.isLocked
-                                ? 'باز کردن قفل جابه‌جایی تراز'
-                                : 'قفل تراز'
+                                ? 'ویرایش تراز'
+                                : 'در حال ویرایش تراز'
                             }
                             className={`inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full ${
                               note.isLocked
@@ -3386,11 +3846,7 @@ export function AslahReaderView({
                                 : 'bg-[#fef3c7] text-[#b45309]'
                             }`}
                           >
-                            {note.isLocked ? (
-                              <Lock className="h-4 w-4" aria-hidden="true" />
-                            ) : (
-                              <Unlock className="h-4 w-4" aria-hidden="true" />
-                            )}
+                            <Pencil className="h-4 w-4" aria-hidden="true" />
                           </button>
                         )}
 
@@ -3440,6 +3896,38 @@ export function AslahReaderView({
               }
             }
             showTempNotice('رنگ همه یادداشت‌ها به‌روزرسانی شد.');
+          }}
+          getHorizontalCamera={() => {
+            const vp = viewportRef.current;
+            const viewW = vp ? vp.clientWidth : baseViewportW;
+            const cam = cameraRef.current;
+            return {
+              panXOffset: cam.panX - viewW / 2,
+              zoom: cam.zoom,
+            };
+          }}
+          onApplyHorizontalCamera={({ panXOffset, zoom }) => {
+            const vp = viewportRef.current;
+            const viewW = vp ? vp.clientWidth : baseViewportW;
+            const viewH = vp ? vp.clientHeight : 760;
+            const cam = cameraRef.current;
+            const nextZoom =
+              typeof zoom === 'number' && Number.isFinite(zoom)
+                ? clampZoom(zoom)
+                : cam.zoom;
+            const nextPanX =
+              typeof panXOffset === 'number' && Number.isFinite(panXOffset)
+                ? viewW / 2 + panXOffset
+                : cam.panX;
+            // نگه داشتن دقیق همان سطر عمودی که کاربر در حال خواندن آن است
+            const focusWorldY =
+              (viewH * 0.44 - cam.panY) / Math.max(MIN_ZOOM, cam.zoom);
+            const nextPanY = viewH * 0.44 - focusWorldY * nextZoom;
+            commitCamera({
+              panX: nextPanX,
+              panY: nextPanY,
+              zoom: nextZoom,
+            });
           }}
           onOrientationChange={onOrientationChange}
           onChange={onSettingsChange}
