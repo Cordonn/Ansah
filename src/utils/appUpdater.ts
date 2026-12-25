@@ -46,7 +46,19 @@ interface GitHubReleaseAsset {
 interface GitHubReleasePayload {
   tag_name?: string;
   name?: string;
+  draft?: boolean;
+  prerelease?: boolean;
+  published_at?: string;
   assets?: GitHubReleaseAsset[];
+}
+
+interface ResolvedApkRelease {
+  tag: string;
+  assetName: string;
+  downloadUrl: string;
+  size: number;
+  buildNumber: number;
+  publishedAtMs: number;
 }
 
 const INITIAL_STATE: AppUpdateState = {
@@ -144,12 +156,103 @@ function getNativeUpdater(): NativeUpdaterBridge | null {
   return null;
 }
 
-function parseBuildNumber(tag: string, assetName: string): number {
-  const fromAsset = assetName.match(/build(\d+)/i);
+function parseBuildNumber(
+  tag: string,
+  assetName: string,
+  releaseName = ''
+): number {
+  const fromAsset = assetName.match(/build[-_# ]?(\d+)/i);
   if (fromAsset) return parseInt(fromAsset[1], 10);
+  const fromReleaseName = releaseName.match(/build[-_# ]?(\d+)/i);
+  if (fromReleaseName) return parseInt(fromReleaseName[1], 10);
   const fromTagParts = tag.match(/(\d+)\s*$/);
   if (fromTagParts) return parseInt(fromTagParts[1], 10);
   return 0;
+}
+
+function normalizeVersionText(v?: string | null): string {
+  return String(v || '')
+    .trim()
+    .replace(/^v/i, '')
+    .toLowerCase();
+}
+
+function extractApkRelease(
+  release: GitHubReleasePayload | null | undefined
+): ResolvedApkRelease | null {
+  if (!release || release.draft) return null;
+  const assets = Array.isArray(release.assets) ? release.assets : [];
+  const apkAsset = assets.find(
+    (a) =>
+      typeof a.name === 'string' &&
+      a.name.toLowerCase().endsWith('.apk') &&
+      typeof a.browser_download_url === 'string' &&
+      a.browser_download_url.length > 0
+  );
+  if (!apkAsset || !apkAsset.browser_download_url) return null;
+  const tag = String(release.tag_name || '').trim();
+  const assetName = String(apkAsset.name || 'ansah-latest.apk');
+  const buildNumber = parseBuildNumber(tag, assetName, String(release.name || ''));
+  const publishedAtMs = release.published_at ? Date.parse(release.published_at) || 0 : 0;
+  return {
+    tag,
+    assetName,
+    downloadUrl: apkAsset.browser_download_url,
+    size: Number(apkAsset.size || 0),
+    buildNumber,
+    publishedAtMs,
+  };
+}
+
+async function fetchLatestApkRelease(repo: string): Promise<ResolvedApkRelease> {
+  // پارامتر زمانی برای دور زدن کش ۶۰ ثانیه‌ای CDN گیتهاب و کش WebView اندروید
+  const bust = `t=${Date.now()}`;
+  const reqInit: RequestInit = {
+    headers: {
+      Accept: 'application/vnd.github+json',
+    },
+    cache: 'no-store',
+  };
+
+  // ۱) بررسی لیست انتشارها و انتخاب بالاترین شماره بیلد دارای فایل APK
+  try {
+    const listRes = await fetch(
+      `https://api.github.com/repos/${repo}/releases?per_page=20&${bust}`,
+      reqInit
+    );
+    if (listRes.ok) {
+      const list = (await listRes.json()) as unknown;
+      if (Array.isArray(list)) {
+        const candidates = list
+          .map((item) => extractApkRelease(item as GitHubReleasePayload))
+          .filter((r): r is ResolvedApkRelease => r !== null);
+        if (candidates.length > 0) {
+          candidates.sort((a, b) => {
+            if (b.buildNumber !== a.buildNumber) return b.buildNumber - a.buildNumber;
+            return b.publishedAtMs - a.publishedAtMs;
+          });
+          return candidates[0];
+        }
+      }
+    }
+  } catch {
+    // Fallback to /releases/latest below
+  }
+
+  // ۲) پشتیبان: endpoint آخرین انتشار
+  const latestRes = await fetch(
+    `https://api.github.com/repos/${repo}/releases/latest?${bust}`,
+    reqInit
+  );
+  if (!latestRes.ok) {
+    throw new Error('بررسی نسخه جدید از گیتهاب ناموفق بود.');
+  }
+  const latest = (await latestRes.json()) as GitHubReleasePayload;
+  const resolved = extractApkRelease(latest);
+  if (!resolved) {
+    throw new Error('فایل APK در آخرین انتشار گیتهاب پیدا نشد.');
+  }
+  return resolved;
 }
 
 function normalizeRepoPath(repoInput?: string): string {
@@ -252,48 +355,36 @@ export async function startAppUpdateFromGitHub(
   const repo = normalizeRepoPath(repoOverride);
 
   try {
-    const res = await fetch(
-      `https://api.github.com/repos/${repo}/releases/latest`,
-      {
-        headers: {
-          Accept: 'application/vnd.github+json',
-        },
-        cache: 'no-store',
-      }
-    );
-
-    if (!res.ok) {
-      throw new Error('بررسی نسخه جدید از گیتهاب ناموفق بود.');
-    }
-
-    const release = (await res.json()) as GitHubReleasePayload;
-    const assets = Array.isArray(release.assets) ? release.assets : [];
-    const apkAsset = assets.find(
-      (a) =>
-        typeof a.name === 'string' &&
-        a.name.toLowerCase().endsWith('.apk') &&
-        typeof a.browser_download_url === 'string'
-    );
-
-    if (!apkAsset || !apkAsset.browser_download_url) {
-      throw new Error('فایل APK در آخرین انتشار گیتهاب پیدا نشد.');
-    }
-
-    const tag = String(release.tag_name || '').trim();
-    const assetName = String(apkAsset.name || 'ansah-latest.apk');
-    const latestBuild = parseBuildNumber(tag, assetName);
+    const latest = await fetchLatestApkRelease(repo);
     const nativeUpdater = getNativeUpdater();
 
     if (nativeUpdater && typeof nativeUpdater.getVersionCode === 'function') {
       const currentBuild = Number(nativeUpdater.getVersionCode() || 0);
-      if (latestBuild > 0 && currentBuild >= latestBuild) {
+      const currentVerName =
+        typeof nativeUpdater.getVersionName === 'function'
+          ? normalizeVersionText(nativeUpdater.getVersionName())
+          : '';
+      const latestVerName = normalizeVersionText(latest.tag);
+      const sameVersionName =
+        Boolean(currentVerName) &&
+        Boolean(latestVerName) &&
+        currentVerName === latestVerName;
+
+      if (
+        latest.buildNumber > 0 &&
+        currentBuild > 0 &&
+        (currentBuild > latest.buildNumber ||
+          (currentBuild === latest.buildNumber &&
+            (!currentVerName || !latestVerName || sameVersionName)))
+      ) {
+        const verLabel = latest.tag || `#${latest.buildNumber}`;
         setState({
           status: 'up-to-date',
           progress: 100,
-          latestVersion: tag || null,
-          message: 'نسخه فعلی به‌روز است.',
+          latestVersion: latest.tag || null,
+          message: `به‌روز است (${verLabel})`,
         });
-        scheduleReset(3200);
+        scheduleReset(3600);
         return;
       }
     }
@@ -301,25 +392,21 @@ export async function startAppUpdateFromGitHub(
     setState({
       status: 'downloading',
       progress: 1,
-      latestVersion: tag || null,
+      latestVersion: latest.tag || null,
       message: '',
     });
 
     if (nativeUpdater && typeof nativeUpdater.downloadAndInstall === 'function') {
-      nativeUpdater.downloadAndInstall(apkAsset.browser_download_url, assetName);
+      nativeUpdater.downloadAndInstall(latest.downloadUrl, latest.assetName);
       return;
     }
 
     // حالت وب: دانلود فایل APK با نمایش پیشرفت روی نوار سبز دور دکمه
-    await downloadApkInBrowser(
-      apkAsset.browser_download_url,
-      assetName,
-      Number(apkAsset.size || 0)
-    );
+    await downloadApkInBrowser(latest.downloadUrl, latest.assetName, latest.size);
     setState({
       status: 'installing',
       progress: 100,
-      message: 'فایل نسخه جدید دانلود شد.',
+      message: `نسخه ${latest.tag || 'جدید'} دانلود شد.`,
     });
     scheduleReset(4500);
   } catch (err) {
