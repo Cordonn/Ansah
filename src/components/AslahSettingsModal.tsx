@@ -13,11 +13,14 @@ import {
 } from 'lucide-react';
 import { toPersianDigits } from '../data/topics';
 import {
+  ASLAH_BOOKMARK_GRADIENTS,
+  ASLAH_BOOKMARK_SOLID_SWATCHES,
   AslahPreset,
   AslahSettings,
   DEFAULT_ASLAH_SETTINGS,
   MAX_ASLAH_PRESETS,
   loadAslahPresetSlots,
+  resolveBookmarkGradientIdFromSettings,
   saveAslahPresetSlots,
 } from '../types/aslah';
 import {
@@ -318,6 +321,8 @@ interface AslahSettingsModalProps {
   orientation: 'portrait' | 'landscape';
   isLandscape: boolean;
   isCssRotated: boolean;
+  hasBookmarks?: boolean;
+  onApplyBookmarkStyleToAll?: (gradientId: string) => void;
   onOrientationChange: (next: 'portrait' | 'landscape') => void;
   onChange: (next: AslahSettings) => void;
   onClose: () => void;
@@ -328,6 +333,8 @@ export function AslahSettingsModal({
   orientation,
   isLandscape,
   isCssRotated,
+  hasBookmarks = false,
+  onApplyBookmarkStyleToAll,
   onOrientationChange,
   onChange,
   onClose,
@@ -982,6 +989,126 @@ export function AslahSettingsModal({
                     />
                   </div>
                 </div>
+
+                {/* رنگ و گرادیان یادداشت (شامل گرادیان‌ها، رنگین‌کمان، رنگ‌های خالص و تنظیم شدت) */}
+                <div className="space-y-2.5 border-t border-[#e3eeeb] pt-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-sm font-semibold text-[#143934]">
+                      رنگ یادداشت
+                    </span>
+                    {hasBookmarks && onApplyBookmarkStyleToAll && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          flashPeekBehind();
+                          onApplyBookmarkStyleToAll(
+                            resolveBookmarkGradientIdFromSettings(settings)
+                          );
+                        }}
+                        className="cursor-pointer rounded-md border border-[#b9d2cb] bg-[#f4f9f7] px-2 py-0.5 text-[11px] font-semibold text-[#143934] transition-colors hover:border-[#163d38] hover:bg-[#e5f1ed]"
+                      >
+                        اعمال روی همه
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-1 rounded-lg bg-[#e2efec] p-1">
+                    <button
+                      type="button"
+                      onClick={() => update({ bookmarkColorMode: 'gradient' })}
+                      aria-pressed={settings.bookmarkColorMode === 'gradient'}
+                      className={`h-8 cursor-pointer rounded-md text-xs font-semibold transition-colors ${
+                        settings.bookmarkColorMode === 'gradient'
+                          ? 'bg-[#163d38] text-white'
+                          : 'text-[#35625b] hover:text-[#143934]'
+                      }`}
+                    >
+                      گرادیان / رنگین‌کمان
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => update({ bookmarkColorMode: 'solid' })}
+                      aria-pressed={settings.bookmarkColorMode === 'solid'}
+                      className={`h-8 cursor-pointer rounded-md text-xs font-semibold transition-colors ${
+                        settings.bookmarkColorMode === 'solid'
+                          ? 'bg-[#163d38] text-white'
+                          : 'text-[#35625b] hover:text-[#143934]'
+                      }`}
+                    >
+                      رنگ خالص
+                    </button>
+                  </div>
+
+                  {settings.bookmarkColorMode === 'gradient' ? (
+                    <div className="grid grid-cols-3 gap-1.5">
+                      {ASLAH_BOOKMARK_GRADIENTS.map((grad) => {
+                        const isActive = settings.bookmarkGradientId === grad.id;
+                        return (
+                          <button
+                            key={grad.id}
+                            type="button"
+                            onClick={() => update({ bookmarkGradientId: grad.id })}
+                            aria-pressed={isActive}
+                            className={`flex cursor-pointer flex-col items-center gap-1 rounded-lg border p-1.5 transition-all ${
+                              isActive
+                                ? 'border-[#163d38] bg-[#edf5f3] ring-1 ring-[#163d38]/40'
+                                : 'border-[#d0e1dc] bg-white hover:border-[#8db0a7]'
+                            }`}
+                          >
+                            <span
+                              aria-hidden="true"
+                              style={{ background: grad.lineGradient }}
+                              className="h-3.5 w-full rounded-full shadow-xs"
+                            />
+                            <span className="text-[11px] font-semibold text-[#143934]">
+                              {grad.label}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                      {ASLAH_BOOKMARK_SOLID_SWATCHES.map((hex) => (
+                        <button
+                          key={hex}
+                          type="button"
+                          onClick={() => update({ bookmarkSolidColor: hex })}
+                          style={{ backgroundColor: hex }}
+                          aria-label={`رنگ خالص یادداشت ${hex}`}
+                          className={`h-7 w-7 shrink-0 cursor-pointer rounded-full border ${
+                            settings.bookmarkSolidColor.toLowerCase() ===
+                            hex.toLowerCase()
+                              ? 'border-[#163d38] ring-2 ring-[#163d38]/45'
+                              : 'border-[#cbd5e1]'
+                          }`}
+                        />
+                      ))}
+                      <input
+                        type="color"
+                        value={settings.bookmarkSolidColor}
+                        onChange={(e) =>
+                          update({ bookmarkSolidColor: e.target.value })
+                        }
+                        aria-label="انتخاب رنگ خالص دلخواه یادداشت"
+                        className="h-7 w-9 cursor-pointer rounded border border-[#c3d9d3] bg-transparent p-0"
+                      />
+                    </div>
+                  )}
+
+                  <SliderRow
+                    label="شدت رنگ یادداشت"
+                    valueLabel={`${toPersianDigits(
+                      Math.round(settings.bookmarkFillOpacity * 100)
+                    )}٪`}
+                    min={0.12}
+                    max={0.72}
+                    step={0.02}
+                    value={settings.bookmarkFillOpacity}
+                    isCssRotated={isCssRotated}
+                    onChange={(v) => update({ bookmarkFillOpacity: v })}
+                  />
+                </div>
               </SectionCard>
             </div>
 
@@ -996,34 +1123,47 @@ export function AslahSettingsModal({
                   <span className="block text-sm font-semibold text-[#143934]">
                     تنظیمات پخش روی آیکون صوت
                   </span>
-                  <div className="grid grid-cols-2 gap-1 rounded-lg bg-[#e2efec] p-1">
+                  <div className="grid grid-cols-3 gap-1 rounded-lg bg-[#e2efec] p-1">
                     <button
                       type="button"
                       onClick={() => update({ playbackVisibility: 'visible' })}
                       aria-pressed={settings.playbackVisibility === 'visible'}
-                      className={`h-9 cursor-pointer rounded-md text-xs font-semibold transition-colors ${
+                      className={`h-9 cursor-pointer rounded-md px-1 text-[11px] font-semibold transition-colors ${
                         settings.playbackVisibility === 'visible'
                           ? 'bg-[#163d38] text-white'
                           : 'text-[#35625b] hover:text-[#143934]'
                       }`}
                     >
-                      روی آیکون صوت
+                      روی آیکون
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => update({ playbackVisibility: 'drawer' })}
+                      aria-pressed={settings.playbackVisibility === 'drawer'}
+                      className={`h-9 cursor-pointer rounded-md px-1 text-[11px] font-semibold transition-colors ${
+                        settings.playbackVisibility === 'drawer'
+                          ? 'bg-[#163d38] text-white'
+                          : 'text-[#35625b] hover:text-[#143934]'
+                      }`}
+                    >
+                      کشویی
                     </button>
                     <button
                       type="button"
                       onClick={() => update({ playbackVisibility: 'hidden' })}
                       aria-pressed={settings.playbackVisibility === 'hidden'}
-                      className={`h-9 cursor-pointer rounded-md text-xs font-semibold transition-colors ${
+                      className={`h-9 cursor-pointer rounded-md px-1 text-[11px] font-semibold transition-colors ${
                         settings.playbackVisibility === 'hidden'
                           ? 'bg-[#163d38] text-white'
                           : 'text-[#35625b] hover:text-[#143934]'
                       }`}
                     >
-                      پنهان (دوبار کلیک)
+                      پنهان (۲ ضربه)
                     </button>
                   </div>
 
-                  {settings.playbackVisibility === 'visible' && (
+                  {(settings.playbackVisibility === 'visible' ||
+                    settings.playbackVisibility === 'drawer') && (
                     <div className="pt-1.5">
                       <span className="mb-1.5 block text-xs font-semibold text-[#35625b]">
                         چیدمان دکمه‌ها

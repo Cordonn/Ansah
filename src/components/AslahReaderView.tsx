@@ -27,8 +27,8 @@ import {
   AslahVoiceNote,
   getBookmarkGradientById,
   hexToRgba,
-  pickNextBookmarkGradient,
   pickRandomThresholdColor,
+  resolveBookmarkGradientIdFromSettings,
 } from '../types/aslah';
 import {
   DEFAULT_PERSIAN_FONT_STACK,
@@ -521,6 +521,10 @@ export function AslahReaderView({
   const [pulsingBookmarkId, setPulsingBookmarkId] = useState<string | null>(null);
   const [selectedBookmarkId, setSelectedBookmarkId] = useState<string | null>(null);
   const [expandedNoteId, setExpandedNoteId] = useState<string | null>(null);
+  const [voiceDrawerNoteId, setVoiceDrawerNoteId] = useState<string | null>(null);
+  const [voiceDrawerStage, setVoiceDrawerStage] = useState<
+    'closed' | 'all' | 'no-lock' | 'play-only'
+  >('closed');
   const [playingNoteId, setPlayingNoteId] = useState<string | null>(null);
   const [recordingOverlay, setRecordingOverlay] = useState<RecordingOverlay | null>(null);
   const [micNotice, setMicNotice] = useState('');
@@ -551,6 +555,7 @@ export function AslahReaderView({
   const micNoticeTimerRef = useRef<number | null>(null);
   const drawerStepTimerRef = useRef<number | null>(null);
   const drawerCloseTimerRef = useRef<number | null>(null);
+  const voiceDrawerTimersRef = useRef<number[]>([]);
   const initializedBookRef = useRef<string | null>(null);
   const savedPositionRef = useRef<AslahDwellPosition | null>(savedPosition);
   savedPositionRef.current = savedPosition;
@@ -559,7 +564,6 @@ export function AslahReaderView({
   const userInteractedRef = useRef(false);
   const glideAnimRef = useRef<number | null>(null);
   const lastThresholdColorRef = useRef<string | null>(null);
-  const lastBookmarkGradientIdRef = useRef<string | null>(null);
   const pulseTimerRef = useRef<number | null>(null);
 
   // Audio playback
@@ -636,6 +640,49 @@ export function AslahReaderView({
       }, 10000);
     }, 2000);
   }, [clearDrawerTimers]);
+
+  const clearVoiceDrawerTimers = useCallback(() => {
+    for (const id of voiceDrawerTimersRef.current) {
+      window.clearTimeout(id);
+    }
+    voiceDrawerTimersRef.current = [];
+  }, []);
+
+  const closeVoiceDrawer = useCallback(() => {
+    clearVoiceDrawerTimers();
+    setVoiceDrawerStage('closed');
+    setVoiceDrawerNoteId(null);
+  }, [clearVoiceDrawerTimers]);
+
+  const openVoiceDrawer = useCallback(
+    (noteId: string) => {
+      clearVoiceDrawerTimers();
+      setVoiceDrawerNoteId(noteId);
+      setVoiceDrawerStage('all');
+      // پس از ۳ ثانیه قفل، پس از ۵ ثانیه حذف و پس از ۲۰ ثانیه پخش داخل می‌رود و محو می‌شود
+      const tLock = window.setTimeout(() => {
+        setVoiceDrawerStage((cur) => (cur === 'all' ? 'no-lock' : cur));
+      }, 3000);
+      const tTrash = window.setTimeout(() => {
+        setVoiceDrawerStage((cur) =>
+          cur === 'all' || cur === 'no-lock' ? 'play-only' : cur
+        );
+      }, 5000);
+      const tPlay = window.setTimeout(() => {
+        setVoiceDrawerStage('closed');
+        setVoiceDrawerNoteId(null);
+        voiceDrawerTimersRef.current = [];
+      }, 20000);
+      voiceDrawerTimersRef.current = [tLock, tTrash, tPlay];
+    },
+    [clearVoiceDrawerTimers]
+  );
+
+  useEffect(() => {
+    if (settings.playbackVisibility !== 'drawer') {
+      closeVoiceDrawer();
+    }
+  }, [settings.playbackVisibility, closeVoiceDrawer]);
 
   const handleToggleLeftDrawer = useCallback(() => {
     if (leftDrawerStage === 'all') {
@@ -987,6 +1034,7 @@ export function AslahReaderView({
       if (micNoticeTimerRef.current !== null) window.clearTimeout(micNoticeTimerRef.current);
       if (pulseTimerRef.current !== null) window.clearTimeout(pulseTimerRef.current);
       clearDrawerTimers();
+      clearVoiceDrawerTimers();
       if (audioElRef.current) {
         audioElRef.current.pause();
         audioElRef.current = null;
@@ -1000,7 +1048,7 @@ export function AslahReaderView({
         mediaStreamRef.current = null;
       }
     };
-  }, [cancelGlide, clearDrawerTimers]);
+  }, [cancelGlide, clearDrawerTimers, clearVoiceDrawerTimers]);
 
   // کلیدهای میانبر دسکتاپ: Escape و M
   useEffect(() => {
@@ -1008,6 +1056,7 @@ export function AslahReaderView({
       if (e.key === 'Escape') {
         if (showSettings) setShowSettings(false);
         else if (expandedNoteId) setExpandedNoteId(null);
+        else if (voiceDrawerNoteId) closeVoiceDrawer();
         else onBack();
       } else if (
         (e.key === 'm' || e.key === 'M') &&
@@ -1018,7 +1067,7 @@ export function AslahReaderView({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [expandedNoteId, onBack, showSettings]);
+  }, [closeVoiceDrawer, expandedNoteId, onBack, showSettings, voiceDrawerNoteId]);
 
   /**
    * ذخیره خودکار آخرین نقطه روی متن (توقف بیش از ۲ ثانیه).
@@ -1637,6 +1686,7 @@ export function AslahReaderView({
       setPlayingNoteId(null);
     }
     if (expandedNoteId === noteId) setExpandedNoteId(null);
+    if (voiceDrawerNoteId === noteId) closeVoiceDrawer();
     void deleteVoiceBlob(noteId);
     onDeleteVoiceNote(noteId);
   };
@@ -1802,18 +1852,14 @@ export function AslahReaderView({
     window.addEventListener('pointercancel', onUp);
   };
 
-  // باز کردن تراز گرادیانی برای ثبت نشانک جدید در دفتر یادداشت اصلح
+  // باز کردن تراز گرادیانی/رنگ خالص برای ثبت نشانک جدید بر اساس تنظیمات انتخاب‌شده
   const handleOpenDraftBookmark = () => {
     const vp = viewportRef.current;
     if (!vp) return;
     const cam = cameraRef.current;
     const centerWorldY = (vp.clientHeight * 0.44 - cam.panY) / Math.max(0.05, cam.zoom);
     const { paragraphIndex, offsetY } = resolveParagraphAnchor(centerWorldY);
-    const grad = pickNextBookmarkGradient(
-      lastBookmarkGradientIdRef.current ??
-        (bookmarks.length > 0 ? bookmarks[bookmarks.length - 1].gradientId : null)
-    );
-    lastBookmarkGradientIdRef.current = grad.id;
+    const gradientId = resolveBookmarkGradientIdFromSettings(settings);
     setDraftBookmark({
       paragraphIndex,
       offsetY,
@@ -1821,7 +1867,7 @@ export function AslahReaderView({
       topOffsetPx: -48,
       bottomOffsetPx: 48,
       bandShiftPx: 0,
-      gradientId: grad.id,
+      gradientId,
       note: '',
       showNoteInput: false,
     });
@@ -2047,6 +2093,14 @@ export function AslahReaderView({
   const handleAudioIconTap = (note: AslahVoiceNote, e: React.MouseEvent) => {
     e.stopPropagation();
     if (settings.playbackVisibility === 'visible') return;
+    if (settings.playbackVisibility === 'drawer') {
+      if (voiceDrawerNoteId === note.id && voiceDrawerStage === 'all') {
+        closeVoiceDrawer();
+      } else {
+        openVoiceDrawer(note.id);
+      }
+      return;
+    }
     const now = Date.now();
     if (
       lastNoteTapRef.current.id === note.id &&
@@ -2281,6 +2335,14 @@ export function AslahReaderView({
           ) {
             setExpandedNoteId(null);
           }
+          if (
+            voiceDrawerNoteId &&
+            settings.playbackVisibility === 'drawer' &&
+            target &&
+            !target.closest('[data-aslah-control="true"]')
+          ) {
+            closeVoiceDrawer();
+          }
         }}
         onTouchStart={handleTouchStart}
         onTouchMove={handleTouchMove}
@@ -2359,7 +2421,10 @@ export function AslahReaderView({
               const topY = cached ? cached.topY : fallbackCenterY + bm.topOffsetPx;
               const bottomY = cached ? cached.bottomY : fallbackCenterY + bm.bottomOffsetPx;
               const bandHeight = Math.max(16, bottomY - topY);
-              const grad = getBookmarkGradientById(bm.gradientId);
+              const grad = getBookmarkGradientById(
+                bm.gradientId,
+                settings.bookmarkFillOpacity
+              );
               const isPulsing = pulsingBookmarkId === bm.id;
               const isSelected = selectedBookmarkId === bm.id;
               const bmLinePx = settings.bookmarkThresholdThicknessPx;
@@ -2475,7 +2540,10 @@ export function AslahReaderView({
               const topY = centerY + draftBookmark.topOffsetPx;
               const bottomY = centerY + draftBookmark.bottomOffsetPx;
               const bandHeight = Math.max(20, bottomY - topY);
-              const grad = getBookmarkGradientById(draftBookmark.gradientId);
+              const grad = getBookmarkGradientById(
+                draftBookmark.gradientId,
+                settings.bookmarkFillOpacity
+              );
 
               return (
                 <div
@@ -2765,17 +2833,8 @@ export function AslahReaderView({
                             </button>
                           </div>
 
-                          {/* پایین: دکمه نقل‌مکان + تیک تایید و قفل */}
-                          <div className="absolute -bottom-14 left-1/2 z-30 flex -translate-x-1/2 items-center gap-2 rounded-full bg-white/95 px-2.5 py-1 shadow-lg ring-1 ring-black/15">
-                            <button
-                              type="button"
-                              onPointerDown={(e) => startThresholdDrag(e, note, 'band')}
-                              aria-label="جابه‌جایی کل تراز"
-                              title="برای جابه‌جایی کل تراز بکشید"
-                              className="inline-flex h-9 w-9 touch-none cursor-grab items-center justify-center rounded-full bg-[#edf4f2] text-[#143934] active:cursor-grabbing"
-                            >
-                              <GripHorizontal className="h-5 w-5" aria-hidden="true" />
-                            </button>
+                          {/* پایین: فقط تیک تایید و قفل (دکمه انتقال فقط در بالا) */}
+                          <div className="absolute -bottom-14 left-1/2 z-30 flex -translate-x-1/2 items-center rounded-full bg-white/95 p-1 shadow-lg ring-1 ring-black/15">
                             <button
                               type="button"
                               onClick={(e) => {
@@ -2828,7 +2887,8 @@ export function AslahReaderView({
                   {(() => {
                     const isFreePlaced = typeof note.freeWorldX === 'number';
                     const isVerticalVisible =
-                      settings.playbackVisibility === 'visible' &&
+                      (settings.playbackVisibility === 'visible' ||
+                        settings.playbackVisibility === 'drawer') &&
                       settings.playbackLayout === 'vertical';
                     const widgetStyle: React.CSSProperties = isFreePlaced
                       ? {
@@ -3055,7 +3115,9 @@ export function AslahReaderView({
                         title={
                           settings.playbackVisibility === 'hidden'
                             ? 'دوبار ضربه برای پخش و حذف'
-                            : 'یادداشت صوتی'
+                            : settings.playbackVisibility === 'drawer'
+                              ? 'ضربه برای باز کردن منوی کشویی صوت'
+                              : 'یادداشت صوتی'
                         }
                         style={{ backgroundColor: note.color }}
                         className="relative z-10 inline-flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-full text-white shadow-md ring-2 ring-white/90 transition-transform active:scale-95"
@@ -3063,6 +3125,177 @@ export function AslahReaderView({
                         <Volume2 className="h-4.5 w-4.5" aria-hidden="true" />
                       </button>
                     </div>
+
+                    {/* حالت منوی کشویی صوت: با لمس باز می‌شود، بعد از ۳ ثانیه قفل، ۵ ثانیه حذف و ۲۰ ثانیه پخش بسته و محو می‌شوند */}
+                    {settings.playbackVisibility === 'drawer' && (() => {
+                      const activeStage =
+                        voiceDrawerNoteId === note.id ? voiceDrawerStage : 'closed';
+                      const drawerOpen = activeStage !== 'closed';
+                      const showPlay = drawerOpen;
+                      const showTrash =
+                        activeStage === 'all' || activeStage === 'no-lock';
+                      const showLock = showThreshold && activeStage === 'all';
+                      const isVert = settings.playbackLayout === 'vertical';
+
+                      return (
+                        <div
+                          aria-hidden={!drawerOpen}
+                          className={`flex items-center overflow-hidden rounded-full bg-white/95 text-[#143934] shadow-lg ring-1 ring-black/15 transition-all duration-500 ease-in-out ${
+                            isVert ? 'flex-col' : 'flex-row'
+                          } ${
+                            drawerOpen
+                              ? isVert
+                                ? 'max-h-[150px] px-1 py-1.5 opacity-100'
+                                : 'max-w-[150px] px-1.5 py-1 opacity-100'
+                              : isVert
+                                ? 'pointer-events-none max-h-0 px-1 py-0 opacity-0 ring-0 shadow-none'
+                                : 'pointer-events-none max-w-0 px-0 py-1 opacity-0 ring-0 shadow-none'
+                          }`}
+                        >
+                          {/* پخش / توقف (پس از ۲۰ ثانیه بسته می‌شود) */}
+                          <div
+                            aria-hidden={!showPlay}
+                            className={`flex shrink-0 items-center justify-center overflow-hidden transition-all duration-500 ease-in-out ${
+                              showPlay
+                                ? isVert
+                                  ? 'max-h-9 opacity-100'
+                                  : 'max-w-9 opacity-100'
+                                : isVert
+                                  ? 'pointer-events-none max-h-0 opacity-0'
+                                  : 'pointer-events-none max-w-0 opacity-0'
+                            }`}
+                          >
+                            <button
+                              type="button"
+                              tabIndex={showPlay ? 0 : -1}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                void handleTogglePlay(note);
+                              }}
+                              aria-label={isPlaying ? 'توقف پخش' : 'پخش صوت'}
+                              title={isPlaying ? 'توقف' : 'پخش'}
+                              className="inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full bg-[#163d38] text-white"
+                            >
+                              {isPlaying ? (
+                                <Pause className="h-4 w-4" aria-hidden="true" />
+                              ) : (
+                                <Play className="h-4 w-4 fill-current" aria-hidden="true" />
+                              )}
+                            </button>
+                          </div>
+
+                          {/* حذف فوری (پس از ۵ ثانیه داخل می‌رود و محو می‌شود) */}
+                          <div
+                            aria-hidden={!showTrash}
+                            className={`flex shrink-0 items-center justify-center overflow-hidden transition-all duration-500 ease-in-out ${
+                              showTrash
+                                ? isVert
+                                  ? 'mt-1.5 max-h-9 opacity-100'
+                                  : 'ms-1.5 max-w-9 opacity-100'
+                                : isVert
+                                  ? 'pointer-events-none mt-0 max-h-0 opacity-0'
+                                  : 'pointer-events-none ms-0 max-w-0 opacity-0'
+                            }`}
+                          >
+                            <button
+                              type="button"
+                              tabIndex={showTrash ? 0 : -1}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleInstantDelete(note.id);
+                              }}
+                              aria-label="حذف صوت"
+                              title="حذف فوری"
+                              className="inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full text-[#b91c1c] hover:bg-red-50"
+                            >
+                              <Trash2 className="h-4 w-4" aria-hidden="true" />
+                            </button>
+                          </div>
+
+                          {/* قفل / باز کردن قفل تراز (پس از ۳ ثانیه داخل می‌رود و محو می‌شود) */}
+                          {showThreshold && (
+                            <div
+                              aria-hidden={!showLock}
+                              className={`flex shrink-0 items-center justify-center overflow-hidden transition-all duration-500 ease-in-out ${
+                                showLock
+                                  ? isVert
+                                    ? 'mt-1.5 max-h-9 opacity-100'
+                                    : 'ms-1.5 max-w-9 opacity-100'
+                                  : isVert
+                                    ? 'pointer-events-none mt-0 max-h-0 opacity-0'
+                                    : 'pointer-events-none ms-0 max-w-0 opacity-0'
+                              }`}
+                            >
+                              <button
+                                type="button"
+                                tabIndex={showLock ? 0 : -1}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  const nextLocked = !note.isLocked;
+                                  const detected =
+                                    nextLocked && settings.textMagnetEnabled
+                                      ? detectWordRangeInBand(
+                                          topY,
+                                          bottomY,
+                                          paragraphRefs.current,
+                                          paragraphs,
+                                          articleRef.current,
+                                          cameraRef.current.zoom,
+                                          isCssRotated,
+                                          paragraphWordRanges
+                                        )
+                                      : null;
+                                  onUpdateVoiceNote(note.id, {
+                                    isLocked: nextLocked,
+                                    hasThreshold: true,
+                                    ...(nextLocked
+                                      ? settings.textMagnetEnabled
+                                        ? detected
+                                          ? {
+                                              startParagraphIndex:
+                                                detected.startParagraphIndex,
+                                              startWordIndex: detected.startWordIndex,
+                                              endParagraphIndex:
+                                                detected.endParagraphIndex,
+                                              endWordIndex: detected.endWordIndex,
+                                            }
+                                          : {}
+                                        : {
+                                            startParagraphIndex: undefined,
+                                            startWordIndex: undefined,
+                                            endParagraphIndex: undefined,
+                                            endWordIndex: undefined,
+                                          }
+                                      : {}),
+                                  });
+                                }}
+                                aria-label={
+                                  note.isLocked
+                                    ? 'باز کردن قفل ترازبندی'
+                                    : 'قفل کردن ترازبندی'
+                                }
+                                title={
+                                  note.isLocked
+                                    ? 'باز کردن قفل جابه‌جایی تراز'
+                                    : 'قفل تراز'
+                                }
+                                className={`inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full ${
+                                  note.isLocked
+                                    ? 'bg-[#eef3f2] text-[#35625b]'
+                                    : 'bg-[#fef3c7] text-[#b45309]'
+                                }`}
+                              >
+                                {note.isLocked ? (
+                                  <Lock className="h-4 w-4" aria-hidden="true" />
+                                ) : (
+                                  <Unlock className="h-4 w-4" aria-hidden="true" />
+                                )}
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })()}
 
                     {/* حالت همیشگی (روی آیکون صوت): افقی کنار آیکون یا عمودی زیر آیکون */}
                     {settings.playbackVisibility === 'visible' && controlsVisible && (
@@ -3193,6 +3426,15 @@ export function AslahReaderView({
           orientation={orientation}
           isLandscape={isLandscape}
           isCssRotated={isCssRotated}
+          hasBookmarks={bookmarks.length > 0}
+          onApplyBookmarkStyleToAll={(gradientId) => {
+            for (const bm of bookmarks) {
+              if (bm.gradientId !== gradientId) {
+                onUpdateBookmark({ ...bm, gradientId });
+              }
+            }
+            showTempNotice('رنگ همه یادداشت‌ها به‌روزرسانی شد.');
+          }}
           onOrientationChange={onOrientationChange}
           onChange={onSettingsChange}
           onClose={() => setShowSettings(false)}

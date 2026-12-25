@@ -1,9 +1,10 @@
 import { GitHubConfig } from '../data/topics';
 
-export type AslahPlaybackVisibility = 'visible' | 'hidden';
+export type AslahPlaybackVisibility = 'visible' | 'hidden' | 'drawer';
 export type AslahPlaybackLayout = 'horizontal' | 'vertical';
 export type AslahThresholdLengthMode = 'text-width' | 'manual';
 export type AslahThresholdColorMode = 'random' | 'manual';
+export type AslahBookmarkColorMode = 'gradient' | 'solid';
 
 export interface AslahBookItem {
   id: string;
@@ -107,6 +108,14 @@ export interface AslahSettings {
   bookmarkThresholdThicknessPx: number;
   /** حالت مگنت متن: چسبیدن خط بالا/پایین به لبه کامل خط متن در صورت رها شدن وسط سطر */
   textMagnetEnabled: boolean;
+  /** نوع رنگ‌بندی یادداشت/نشانک: گرادیان (شامل رنگین‌کمان) یا رنگ خالص */
+  bookmarkColorMode: AslahBookmarkColorMode;
+  /** شناسه گرادیان پیش‌فرض یادداشت */
+  bookmarkGradientId: string;
+  /** رنگ خالص دلخواه یادداشت */
+  bookmarkSolidColor: string;
+  /** شدت هاله و گرادیان یادداشت (0.12 تا 0.72) برای تفکیک کامل از صوت */
+  bookmarkFillOpacity: number;
 }
 
 export const DEFAULT_ASLAH_GITHUB_CONFIG: GitHubConfig = {
@@ -160,6 +169,10 @@ export const DEFAULT_ASLAH_SETTINGS: AslahSettings = {
   thresholdThicknessPx: 2,
   bookmarkThresholdThicknessPx: 3,
   textMagnetEnabled: true,
+  bookmarkColorMode: 'gradient',
+  bookmarkGradientId: 'sunset',
+  bookmarkSolidColor: '#ec4899',
+  bookmarkFillOpacity: 0.36,
 };
 
 export const ASLAH_BOOKS_KEY = 'aslah_books_v1';
@@ -272,7 +285,12 @@ export function loadAslahSettings(): AslahSettings {
         typeof p.lineWidthPercent === 'number' && Number.isFinite(p.lineWidthPercent)
           ? Math.min(300, Math.max(38, Math.round(p.lineWidthPercent)))
           : DEFAULT_ASLAH_SETTINGS.lineWidthPercent,
-      playbackVisibility: p.playbackVisibility === 'visible' ? 'visible' : 'hidden',
+      playbackVisibility:
+        p.playbackVisibility === 'visible'
+          ? 'visible'
+          : p.playbackVisibility === 'drawer'
+            ? 'drawer'
+            : 'hidden',
       playbackLayout: p.playbackLayout === 'vertical' ? 'vertical' : 'horizontal',
       audioControlsScale:
         typeof p.audioControlsScale === 'number' && Number.isFinite(p.audioControlsScale)
@@ -310,6 +328,18 @@ export function loadAslahSettings(): AslahSettings {
         typeof p.textMagnetEnabled === 'boolean'
           ? p.textMagnetEnabled
           : DEFAULT_ASLAH_SETTINGS.textMagnetEnabled,
+      bookmarkColorMode: p.bookmarkColorMode === 'solid' ? 'solid' : 'gradient',
+      bookmarkGradientId:
+        typeof p.bookmarkGradientId === 'string' && p.bookmarkGradientId.trim()
+          ? p.bookmarkGradientId.trim()
+          : DEFAULT_ASLAH_SETTINGS.bookmarkGradientId,
+      bookmarkSolidColor: isValidHex(p.bookmarkSolidColor)
+        ? p.bookmarkSolidColor.trim()
+        : DEFAULT_ASLAH_SETTINGS.bookmarkSolidColor,
+      bookmarkFillOpacity:
+        typeof p.bookmarkFillOpacity === 'number' && Number.isFinite(p.bookmarkFillOpacity)
+          ? Math.min(0.72, Math.max(0.12, Number(p.bookmarkFillOpacity.toFixed(2))))
+          : DEFAULT_ASLAH_SETTINGS.bookmarkFillOpacity,
     };
   } catch {
     return { ...DEFAULT_ASLAH_SETTINGS };
@@ -438,55 +468,141 @@ export function saveAslahPresetSlots(slots: (AslahPreset | null)[]): void {
 
 export interface AslahBookmarkGradient {
   id: string;
+  label: string;
+  stops: string[];
   lineGradient: string;
   fillGradient: string;
   accentFrom: string;
   accentTo: string;
 }
 
+function makeFillGradientFromStops(stops: string[], alpha: number): string {
+  const safeAlpha = Math.min(0.85, Math.max(0.05, alpha));
+  if (stops.length === 1) {
+    return hexToRgba(stops[0], safeAlpha);
+  }
+  const parts = stops.map((hex, i) => {
+    const pct = Math.round((i / (stops.length - 1)) * 100);
+    return `${hexToRgba(hex, safeAlpha)} ${pct}%`;
+  });
+  return `linear-gradient(135deg, ${parts.join(', ')})`;
+}
+
 export const ASLAH_BOOKMARK_GRADIENTS: AslahBookmarkGradient[] = [
   {
     id: 'sunset',
+    label: 'غروب',
+    stops: ['#f97316', '#ec4899', '#8b5cf6'],
     lineGradient: 'linear-gradient(90deg, #f97316 0%, #ec4899 50%, #8b5cf6 100%)',
-    fillGradient: 'linear-gradient(135deg, rgba(249,115,22,0.16) 0%, rgba(236,72,153,0.14) 50%, rgba(139,92,246,0.16) 100%)',
+    fillGradient: makeFillGradientFromStops(['#f97316', '#ec4899', '#8b5cf6'], 0.36),
     accentFrom: '#f97316',
     accentTo: '#8b5cf6',
   },
   {
+    id: 'rainbow',
+    label: 'رنگین‌کمان',
+    stops: ['#ef4444', '#f59e0b', '#22c55e', '#06b6d4', '#3b82f6', '#a855f7'],
+    lineGradient:
+      'linear-gradient(90deg, #ef4444 0%, #f59e0b 20%, #22c55e 40%, #06b6d4 60%, #3b82f6 80%, #a855f7 100%)',
+    fillGradient: makeFillGradientFromStops(
+      ['#ef4444', '#f59e0b', '#22c55e', '#06b6d4', '#3b82f6', '#a855f7'],
+      0.34
+    ),
+    accentFrom: '#ef4444',
+    accentTo: '#a855f7',
+  },
+  {
     id: 'aurora',
+    label: 'شفق',
+    stops: ['#06b6d4', '#10b981', '#84cc16'],
     lineGradient: 'linear-gradient(90deg, #06b6d4 0%, #10b981 50%, #84cc16 100%)',
-    fillGradient: 'linear-gradient(135deg, rgba(6,182,212,0.16) 0%, rgba(16,185,129,0.14) 50%, rgba(132,204,22,0.16) 100%)',
+    fillGradient: makeFillGradientFromStops(['#06b6d4', '#10b981', '#84cc16'], 0.36),
     accentFrom: '#06b6d4',
     accentTo: '#84cc16',
   },
   {
     id: 'ocean',
+    label: 'اقیانوس',
+    stops: ['#3b82f6', '#6366f1', '#a855f7'],
     lineGradient: 'linear-gradient(90deg, #3b82f6 0%, #6366f1 50%, #a855f7 100%)',
-    fillGradient: 'linear-gradient(135deg, rgba(59,130,246,0.16) 0%, rgba(99,102,241,0.14) 50%, rgba(168,85,247,0.16) 100%)',
+    fillGradient: makeFillGradientFromStops(['#3b82f6', '#6366f1', '#a855f7'], 0.36),
     accentFrom: '#3b82f6',
     accentTo: '#a855f7',
   },
   {
     id: 'gold-rose',
+    label: 'طلایی',
+    stops: ['#eab308', '#f59e0b', '#f43f5e'],
     lineGradient: 'linear-gradient(90deg, #eab308 0%, #f59e0b 50%, #f43f5e 100%)',
-    fillGradient: 'linear-gradient(135deg, rgba(234,179,8,0.18) 0%, rgba(245,158,11,0.14) 50%, rgba(244,63,94,0.15) 100%)',
+    fillGradient: makeFillGradientFromStops(['#eab308', '#f59e0b', '#f43f5e'], 0.36),
     accentFrom: '#eab308',
     accentTo: '#f43f5e',
   },
   {
     id: 'emerald-indigo',
+    label: 'زمردی',
+    stops: ['#14b8a6', '#0ea5e9', '#6366f1'],
     lineGradient: 'linear-gradient(90deg, #14b8a6 0%, #0ea5e9 50%, #6366f1 100%)',
-    fillGradient: 'linear-gradient(135deg, rgba(20,184,166,0.16) 0%, rgba(14,165,233,0.14) 50%, rgba(99,102,241,0.16) 100%)',
+    fillGradient: makeFillGradientFromStops(['#14b8a6', '#0ea5e9', '#6366f1'], 0.36),
     accentFrom: '#14b8a6',
     accentTo: '#6366f1',
   },
 ];
 
-export function getBookmarkGradientById(id: string): AslahBookmarkGradient {
-  return (
+export const ASLAH_BOOKMARK_SOLID_SWATCHES = [
+  '#ec4899',
+  '#f97316',
+  '#eab308',
+  '#10b981',
+  '#0ea5e9',
+  '#8b5cf6',
+  '#ef4444',
+];
+
+export function resolveBookmarkGradientIdFromSettings(settings: Pick<
+  AslahSettings,
+  'bookmarkColorMode' | 'bookmarkGradientId' | 'bookmarkSolidColor'
+>): string {
+  if (settings.bookmarkColorMode === 'solid') {
+    const hex = isValidHex(settings.bookmarkSolidColor)
+      ? settings.bookmarkSolidColor.trim()
+      : '#ec4899';
+    return `solid:${hex}`;
+  }
+  return settings.bookmarkGradientId || 'sunset';
+}
+
+export function getBookmarkGradientById(
+  id: string,
+  fillOpacity?: number
+): AslahBookmarkGradient {
+  if (typeof id === 'string' && id.startsWith('solid:')) {
+    const rawHex = id.slice(6).trim();
+    const hex = isValidHex(rawHex) ? rawHex : '#ec4899';
+    const alpha =
+      typeof fillOpacity === 'number' && Number.isFinite(fillOpacity)
+        ? fillOpacity
+        : 0.36;
+    return {
+      id: `solid:${hex}`,
+      label: 'رنگ خالص',
+      stops: [hex],
+      lineGradient: hex,
+      fillGradient: makeFillGradientFromStops([hex], alpha),
+      accentFrom: hex,
+      accentTo: hex,
+    };
+  }
+  const found =
     ASLAH_BOOKMARK_GRADIENTS.find((g) => g.id === id) ??
-    ASLAH_BOOKMARK_GRADIENTS[0]
-  );
+    ASLAH_BOOKMARK_GRADIENTS[0];
+  if (typeof fillOpacity === 'number' && Number.isFinite(fillOpacity)) {
+    return {
+      ...found,
+      fillGradient: makeFillGradientFromStops(found.stops, fillOpacity),
+    };
+  }
+  return found;
 }
 
 export function pickNextBookmarkGradient(prevId?: string | null): AslahBookmarkGradient {
