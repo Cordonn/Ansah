@@ -757,7 +757,7 @@ export function AslahReaderView({
         typeof anchorLocalY === 'number' ? anchorLocalY : viewH * 0.48;
       const targetWorldY =
         (targetLocalY - cam.panY) / Math.max(MIN_ZOOM, cam.zoom);
-      return clampToTop ? Math.max(topWorldY + 28, targetWorldY) : targetWorldY;
+      return clampToTop ? Math.max(topWorldY + 16, targetWorldY) : targetWorldY;
     },
     []
   );
@@ -1555,10 +1555,10 @@ export function AslahReaderView({
     const cam = cameraRef.current;
     const viewH = viewportRef.current ? viewportRef.current.clientHeight : 760;
     const startLocalY = meta.anchorY * cam.zoom + cam.panY;
-    // فاصله مرکز دکمه تیک تا مرکز دکمه میکروفون در داک قفل‌شده ۴۲px (در فضای بوم) است
+    // موقعیت عمودی داک مستقیماً روی مرکز حلقه میکروفون قرار می‌گیرد
     const dockAnchorLocalY = Math.min(
-      viewH - 28,
-      Math.max(96, startLocalY + 42 * cam.zoom)
+      viewH - 72,
+      Math.max(58, startLocalY)
     );
 
     const lockedState: LockedRecordingState = {
@@ -2906,12 +2906,12 @@ export function AslahReaderView({
                         />
                       </div>
 
-                      {/* خط‌چین افقی از تیک میکروفون روی عرض متن */}
+                      {/* خط‌چین افقی هم‌راستا با مرکز حلقه میکروفون در راستای متن */}
                       <div
                         ref={lockedDashElRef}
                         aria-hidden="true"
                         style={dashStyle}
-                        className="pointer-events-none absolute z-20 h-0 border-t-2 border-dashed opacity-90 will-change-[top]"
+                        className="pointer-events-none absolute z-20 h-0 -translate-y-px border-t-2 border-dashed opacity-90 will-change-[top]"
                       />
                     </>
                   )}
@@ -2926,8 +2926,8 @@ export function AslahReaderView({
                     }}
                     className={`pointer-events-auto absolute z-30 flex w-9 flex-col items-center gap-1.5 will-change-[top] ${
                       isFree
-                        ? '-translate-x-1/2 -translate-y-[calc(100%-18px)]'
-                        : '-translate-y-[calc(100%-18px)]'
+                        ? '-translate-x-1/2 -translate-y-[48px]'
+                        : '-translate-y-[48px]'
                     }`}
                   >
                     {/* قفل بسته بالای میکروفون */}
