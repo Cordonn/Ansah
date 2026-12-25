@@ -24,6 +24,12 @@ interface NativeUpdaterBridge {
   getVersionCode?: () => number;
   getVersionName?: () => string;
   downloadAndInstall?: (apkUrl: string, fileName: string) => void;
+  downloadAndInstallWithCache?: (
+    apkUrl: string,
+    fileName: string,
+    expectedSize: number,
+    expectedBuild: number
+  ) => void;
 }
 
 declare global {
@@ -395,6 +401,19 @@ export async function startAppUpdateFromGitHub(
       latestVersion: latest.tag || null,
       message: '',
     });
+
+    if (
+      nativeUpdater &&
+      typeof nativeUpdater.downloadAndInstallWithCache === 'function'
+    ) {
+      nativeUpdater.downloadAndInstallWithCache(
+        latest.downloadUrl,
+        latest.assetName,
+        latest.size || 0,
+        latest.buildNumber || 0
+      );
+      return;
+    }
 
     if (nativeUpdater && typeof nativeUpdater.downloadAndInstall === 'function') {
       nativeUpdater.downloadAndInstall(latest.downloadUrl, latest.assetName);
