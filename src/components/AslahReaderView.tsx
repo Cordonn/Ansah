@@ -6,7 +6,6 @@ import {
   Check,
   ChevronLeft,
   GripHorizontal,
-  Lock,
   Magnet,
   MapPin,
   Mic,
@@ -16,7 +15,6 @@ import {
   Pencil,
   Play,
   Trash2,
-  Unlock,
   Volume2,
   X,
 } from 'lucide-react';
@@ -121,6 +119,30 @@ function loadHorizontalLock(): boolean {
 function clampZoom(z: number): number {
   if (!Number.isFinite(z)) return 1;
   return Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, z));
+}
+
+function BrokenMagnetIcon({ className = 'h-4 w-4' }: { className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.9"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className={className}
+      aria-hidden="true"
+    >
+      <g transform="translate(-0.6, 0) rotate(-8 6 14)">
+        <path d="M4.5 5.5v7a6 6 0 0 0 6 6V14.5a2 2 0 0 1-2-2v-7Z" />
+        <line x1="4.5" y1="9" x2="8.5" y2="9" />
+      </g>
+      <g transform="translate(0.6, 0) rotate(8 18 14)">
+        <path d="M19.5 5.5v7a6 6 0 0 1-6 6V14.5a2 2 0 0 0 2-2v-7Z" />
+        <line x1="15.5" y1="9" x2="19.5" y2="9" />
+      </g>
+    </svg>
+  );
 }
 
 interface WordCharRange {
@@ -637,8 +659,6 @@ export function AslahReaderView({
   // Double-tap on audio icon
   const lastNoteTapRef = useRef<{ id: string; time: number }>({ id: '', time: 0 });
 
-  cameraRef.current = camera;
-
   const paragraphs = useMemo(() => {
     const rawLines = book.content.split(/\n+/);
     const cleaned = rawLines.map((l) => l.trim()).filter(Boolean);
@@ -1149,6 +1169,7 @@ export function AslahReaderView({
    * فقط زمانی ذخیره می‌شود که مرکز دید کاربر واقعاً روی متن کتاب باشد، نه در بیابان خالی اطراف.
    */
   const recordDwellIfOnText = useCallback(() => {
+    if (lockedRecordingRef.current) return;
     const vp = viewportRef.current;
     if (!vp) return;
     const cam = cameraRef.current;
@@ -2780,7 +2801,7 @@ export function AslahReaderView({
                       {settings.textMagnetEnabled ? (
                         <Magnet className="h-3.5 w-3.5 opacity-75" aria-hidden="true" />
                       ) : (
-                        <Unlock className="h-4 w-4" aria-hidden="true" />
+                        <BrokenMagnetIcon className="h-4 w-4" />
                       )}
                     </span>
                     <span
@@ -2881,7 +2902,7 @@ export function AslahReaderView({
                         className="inline-flex h-6 w-6 items-center justify-center rounded-full text-white shadow-md ring-2 ring-white"
                         aria-hidden="true"
                       >
-                        <Lock className="h-3 w-3" />
+                        <BrokenMagnetIcon className="h-3.5 w-3.5" />
                       </span>
                     )}
 
