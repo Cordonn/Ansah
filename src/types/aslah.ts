@@ -101,8 +101,10 @@ export interface AslahSettings {
   thresholdManualColor: string;
   /** نمایش هاله کمرنگ بین دو خط */
   thresholdHaloEnabled: boolean;
-  /** ضخامت خطوط تراز (px) */
+  /** ضخامت خطوط تراز صوت (px) — صفر یعنی خط حذف و فقط هاله باقی می‌ماند */
   thresholdThicknessPx: number;
+  /** ضخامت خطوط تراز یادداشت/نشانک (px) — صفر یعنی خط حذف و فقط هاله باقی می‌ماند */
+  bookmarkThresholdThicknessPx: number;
   /** حالت مگنت متن: چسبیدن خط بالا/پایین به لبه کامل خط متن در صورت رها شدن وسط سطر */
   textMagnetEnabled: boolean;
 }
@@ -156,6 +158,7 @@ export const DEFAULT_ASLAH_SETTINGS: AslahSettings = {
   thresholdManualColor: '#0f766e',
   thresholdHaloEnabled: true,
   thresholdThicknessPx: 2,
+  bookmarkThresholdThicknessPx: 3,
   textMagnetEnabled: true,
 };
 
@@ -296,8 +299,13 @@ export function loadAslahSettings(): AslahSettings {
           : DEFAULT_ASLAH_SETTINGS.thresholdHaloEnabled,
       thresholdThicknessPx:
         typeof p.thresholdThicknessPx === 'number' && Number.isFinite(p.thresholdThicknessPx)
-          ? Math.min(8, Math.max(1, Number(p.thresholdThicknessPx.toFixed(1))))
+          ? Math.min(8, Math.max(0, Number(p.thresholdThicknessPx.toFixed(1))))
           : DEFAULT_ASLAH_SETTINGS.thresholdThicknessPx,
+      bookmarkThresholdThicknessPx:
+        typeof p.bookmarkThresholdThicknessPx === 'number' &&
+        Number.isFinite(p.bookmarkThresholdThicknessPx)
+          ? Math.min(8, Math.max(0, Number(p.bookmarkThresholdThicknessPx.toFixed(1))))
+          : DEFAULT_ASLAH_SETTINGS.bookmarkThresholdThicknessPx,
       textMagnetEnabled:
         typeof p.textMagnetEnabled === 'boolean'
           ? p.textMagnetEnabled

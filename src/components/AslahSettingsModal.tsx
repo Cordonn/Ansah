@@ -1,5 +1,6 @@
 import { memo, useCallback, useEffect, useRef, useState } from 'react';
 import {
+  Factory,
   Palette,
   Plus,
   RotateCcw,
@@ -103,50 +104,190 @@ function AslahToggle({ label, description, checked, onChange }: ToggleProps) {
 
 interface SliderRowProps {
   label: string;
+  labelExtra?: React.ReactNode;
   sublabel?: string;
   valueLabel: string;
   min: number;
   max: number;
   step: number;
   value: number;
+  isCssRotated?: boolean;
   onChange: (value: number) => void;
 }
 
 const SliderRow = memo(function SliderRow({
   label,
+  labelExtra,
   sublabel,
   valueLabel,
   min,
   max,
   step,
   value,
+  isCssRotated = false,
   onChange,
 }: SliderRowProps) {
+  const trackRef = useRef<HTMLDivElement | null>(null);
+  const fillRef = useRef<HTMLDivElement | null>(null);
+  const thumbRef = useRef<HTMLSpanElement | null>(null);
+  const draggingRef = useRef(false);
+  const lastEmittedRef = useRef(value);
+  const rafRef = useRef<number | null>(null);
+  const onChangeRef = useRef(onChange);
+  onChangeRef.current = onChange;
+
+  const span = Math.max(0.0001, max - min);
+  const pct = Math.min(100, Math.max(0, ((value - min) / span) * 100));
+
+  useEffect(() => {
+    lastEmittedRef.current = value;
+  }, [value]);
+
+  useEffect(() => {
+    return () => {
+      if (rafRef.current !== null) {
+        window.cancelAnimationFrame(rafRef.current);
+      }
+    };
+  }, []);
+
+  const stepDecimals = step < 1 ? (String(step).split('.')[1]?.length ?? 1) : 0;
+
+  const computeFromClient = (clientX: number, clientY: number, rect: DOMRect) => {
+    const rawRatio = isCssRotated
+      ? (rect.bottom - clientY) / Math.max(1, rect.height)
+      : (rect.right - clientX) / Math.max(1, rect.width);
+    const ratio = Math.min(1, Math.max(0, rawRatio));
+    const rawVal = min + ratio * span;
+    const stepped = Math.round((rawVal - min) / step) * step + min;
+    const nextVal = Number(Math.min(max, Math.max(min, stepped)).toFixed(stepDecimals));
+    return { nextVal, visualPct: ((nextVal - min) / span) * 100 };
+  };
+
+  const applyVisual = (visualPct: number) => {
+    if (fillRef.current) fillRef.current.style.width = `${visualPct}%`;
+    if (thumbRef.current) thumbRef.current.style.right = `${visualPct}%`;
+  };
+
+  const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    const trackEl = trackRef.current;
+    if (!trackEl) return;
+    e.stopPropagation();
+    e.preventDefault();
+    draggingRef.current = true;
+
+    const captureTarget = e.currentTarget;
+    const pointerId = e.pointerId;
+    try {
+      captureTarget.setPointerCapture?.(pointerId);
+    } catch {
+      // Ignore if pointer capture is unsupported
+    }
+
+    const rect = trackEl.getBoundingClientRect();
+    let pendingVisual = pct;
+    const emitAt = (clientX: number, clientY: number) => {
+      const { nextVal, visualPct } = computeFromClient(clientX, clientY, rect);
+      pendingVisual = visualPct;
+      if (rafRef.current === null) {
+        rafRef.current = window.requestAnimationFrame(() => {
+          rafRef.current = null;
+          applyVisual(pendingVisual);
+        });
+      }
+      if (nextVal !== lastEmittedRef.current) {
+        lastEmittedRef.current = nextVal;
+        onChangeRef.current(nextVal);
+      }
+    };
+
+    // واکنش فوری در نقطه لمس
+    emitAt(e.clientX, e.clientY);
+
+    // در حین کشیدن، انحراف عمودی انگشت به بالا یا پایین کاملاً نادیده گرفته می‌شود تا نوار بسیار روان بلغزد
+    const onMove = (ev: PointerEvent) => {
+      if (ev.cancelable) ev.preventDefault();
+      emitAt(ev.clientX, ev.clientY);
+    };
+
+    const onUp = () => {
+      draggingRef.current = false;
+      if (rafRef.current !== null) {
+        window.cancelAnimationFrame(rafRef.current);
+        rafRef.current = null;
+      }
+      applyVisual(pendingVisual);
+      try {
+        captureTarget.releasePointerCapture?.(pointerId);
+      } catch {
+        // Ignore
+      }
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+    };
+
+    window.addEventListener('pointermove', onMove, { passive: false });
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
+  };
+
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    let delta = 0;
+    if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') delta = step;
+    else if (e.key === 'ArrowRight' || e.key === 'ArrowDown') delta = -step;
+    if (delta === 0) return;
+    e.preventDefault();
+    const nextVal = Number(Math.min(max, Math.max(min, value + delta)).toFixed(stepDecimals));
+    if (nextVal !== value) {
+      lastEmittedRef.current = nextVal;
+      onChangeRef.current(nextVal);
+    }
+  };
+
   return (
     <div className="space-y-1">
       <div className="flex items-center justify-between gap-2 text-sm">
-        <span className="flex items-center gap-1.5 font-semibold text-[#143934]">
+        <span className="flex flex-wrap items-center gap-1.5 font-semibold text-[#143934]">
           <span>{label}</span>
           {sublabel && (
             <span className="text-xs font-medium text-[#527a73]">
               ({sublabel})
             </span>
           )}
+          {labelExtra}
         </span>
-        <span className="text-[13px] font-semibold text-[#35625b] tabular-nums">
+        <span className="shrink-0 text-[13px] font-semibold text-[#35625b] tabular-nums">
           {valueLabel}
         </span>
       </div>
-      <div className="flex h-9 items-center">
-        <input
-          type="range"
-          min={min}
-          max={max}
-          step={step}
-          value={value}
-          onChange={(e) => onChange(Number(e.target.value))}
-          className="h-2.5 w-full cursor-pointer appearance-none rounded-full bg-[#cfe0dc] accent-[#163d38] [&::-moz-range-thumb]:h-6 [&::-moz-range-thumb]:w-6 [&::-moz-range-thumb]:rounded-full [&::-moz-range-thumb]:border-2 [&::-moz-range-thumb]:border-white [&::-moz-range-thumb]:bg-[#163d38] [&::-moz-range-thumb]:shadow-md [&::-moz-range-track]:h-2.5 [&::-moz-range-track]:rounded-full [&::-moz-range-track]:bg-[#cfe0dc] [&::-webkit-slider-runnable-track]:h-2.5 [&::-webkit-slider-runnable-track]:rounded-full [&::-webkit-slider-runnable-track]:bg-[#cfe0dc] [&::-webkit-slider-thumb]:-mt-[7px] [&::-webkit-slider-thumb]:h-6 [&::-webkit-slider-thumb]:w-6 [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:border-2 [&::-webkit-slider-thumb]:border-white [&::-webkit-slider-thumb]:bg-[#163d38] [&::-webkit-slider-thumb]:shadow-md"
-        />
+      <div
+        role="slider"
+        tabIndex={0}
+        aria-label={label}
+        aria-valuemin={min}
+        aria-valuemax={max}
+        aria-valuenow={value}
+        onPointerDown={handlePointerDown}
+        onTouchStart={(e) => e.stopPropagation()}
+        onKeyDown={handleKeyDown}
+        className="relative flex h-11 w-full cursor-pointer touch-none select-none items-center px-1 focus:outline-none"
+      >
+        <div
+          ref={trackRef}
+          className="relative h-2.5 w-full rounded-full bg-[#cfe0dc]"
+        >
+          <div
+            ref={fillRef}
+            style={{ width: `${pct}%` }}
+            className="absolute inset-y-0 right-0 rounded-full bg-[#163d38]"
+          />
+          <span
+            ref={thumbRef}
+            style={{ right: `${pct}%` }}
+            className="absolute top-1/2 h-6 w-6 -translate-y-1/2 translate-x-1/2 rounded-full border-2 border-white bg-[#163d38] shadow-md transition-transform active:scale-110"
+          />
+        </div>
       </div>
     </div>
   );
@@ -207,6 +348,7 @@ export function AslahSettingsModal({
   const [deleteModeSlotIdx, setDeleteModeSlotIdx] = useState<number | null>(
     null
   );
+  const [thicknessTarget, setThicknessTarget] = useState<'voice' | 'bookmark'>('voice');
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
@@ -584,20 +726,29 @@ export function AslahSettingsModal({
                       </div>
                     );
                   })}
+
+                  {/* دکمه بازگشت به پیش‌فرض کارخانه در کنار ۵ خانه ذخیره */}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      flashPeekBehind();
+                      onChange({ ...DEFAULT_ASLAH_SETTINGS });
+                      setActivePresetId(null);
+                    }}
+                    aria-label="بازگشت به پیش‌فرض کارخانه"
+                    title="بازگشت به تنظیمات پیش‌فرض کارخانه"
+                    className="relative inline-flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-md border border-[#b9d2cb] bg-[#f4f9f7] text-[#143934] transition-colors hover:border-[#163d38] hover:bg-[#e5f1ed] active:scale-95"
+                  >
+                    <Factory className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span
+                      aria-hidden="true"
+                      className="absolute -right-0.5 -bottom-0.5 inline-flex h-3 w-3 items-center justify-center rounded-full bg-white text-[#163d38] ring-1 ring-[#b9d2cb]"
+                    >
+                      <RotateCcw className="h-2 w-2 stroke-[2.75]" />
+                    </span>
+                  </button>
                 </div>
               </div>
-
-              <button
-                type="button"
-                onClick={() => {
-                  flashPeekBehind();
-                  onChange({ ...DEFAULT_ASLAH_SETTINGS });
-                }}
-                className="inline-flex h-7 shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-lg px-2 text-xs font-semibold text-[#35625b] hover:bg-[#edf4f2]"
-              >
-                <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>پیش‌فرض</span>
-              </button>
             </div>
           </header>
 
@@ -724,7 +875,7 @@ export function AslahSettingsModal({
                   )}
                 </div>
 
-                <div className="space-y-3 border-t border-[#e3eeeb] pt-3">
+                <div className="space-y-2.5 border-t border-[#e3eeeb] pt-3">
                   <SliderRow
                     label="اندازه فونت"
                     valueLabel={toPersianDigits(settings.fontSizePx)}
@@ -732,6 +883,7 @@ export function AslahSettingsModal({
                     max={44}
                     step={1}
                     value={settings.fontSizePx}
+                    isCssRotated={isCssRotated}
                     onChange={(v) => update({ fontSizePx: v })}
                   />
                   <SliderRow
@@ -742,6 +894,7 @@ export function AslahSettingsModal({
                     max={3.5}
                     step={0.1}
                     value={settings.paragraphGapEm}
+                    isCssRotated={isCssRotated}
                     onChange={(v) => update({ paragraphGapEm: v })}
                   />
                   <SliderRow
@@ -751,6 +904,7 @@ export function AslahSettingsModal({
                     max={3.5}
                     step={0.05}
                     value={settings.lineHeight}
+                    isCssRotated={isCssRotated}
                     onChange={(v) => update({ lineHeight: v })}
                   />
                   <SliderRow
@@ -760,6 +914,7 @@ export function AslahSettingsModal({
                     max={300}
                     step={5}
                     value={settings.lineWidthPercent}
+                    isCssRotated={isCssRotated}
                     onChange={(v) => update({ lineWidthPercent: v })}
                   />
                 </div>
@@ -911,6 +1066,7 @@ export function AslahSettingsModal({
                     max={2.2}
                     step={0.05}
                     value={settings.audioControlsScale}
+                    isCssRotated={isCssRotated}
                     onChange={(v) => update({ audioControlsScale: v })}
                   />
                 </div>
@@ -923,6 +1079,7 @@ export function AslahSettingsModal({
                     max={260}
                     step={2}
                     value={settings.audioIconGapPx}
+                    isCssRotated={isCssRotated}
                     onChange={(v) => update({ audioIconGapPx: v })}
                   />
                 </div>
@@ -1005,6 +1162,7 @@ export function AslahSettingsModal({
                         max={300}
                         step={5}
                         value={settings.thresholdManualWidthPercent}
+                        isCssRotated={isCssRotated}
                         onChange={(v) =>
                           update({ thresholdManualWidthPercent: v })
                         }
@@ -1076,12 +1234,63 @@ export function AslahSettingsModal({
                 <div className="border-t border-[#e3eeeb] pt-2.5">
                   <SliderRow
                     label="ضخامت خط تراز"
-                    valueLabel={`${toPersianDigits(settings.thresholdThicknessPx)}px`}
-                    min={1}
+                    labelExtra={
+                      <span
+                        role="group"
+                        aria-label="انتخاب بخش برای ضخامت خط تراز"
+                        className="inline-flex items-center overflow-hidden rounded-md border border-[#b9d2cb] bg-[#f4f9f7] p-0.5 text-[11px] font-semibold"
+                      >
+                        <button
+                          type="button"
+                          aria-pressed={thicknessTarget === 'voice'}
+                          onClick={() => setThicknessTarget('voice')}
+                          className={`cursor-pointer rounded-[4px] px-2 py-0.5 transition-colors ${
+                            thicknessTarget === 'voice'
+                              ? 'bg-[#163d38] text-white'
+                              : 'text-[#35625b] hover:text-[#143934]'
+                          }`}
+                        >
+                          صوت
+                        </button>
+                        <button
+                          type="button"
+                          aria-pressed={thicknessTarget === 'bookmark'}
+                          onClick={() => setThicknessTarget('bookmark')}
+                          className={`cursor-pointer rounded-[4px] px-2 py-0.5 transition-colors ${
+                            thicknessTarget === 'bookmark'
+                              ? 'bg-[#be185d] text-white'
+                              : 'text-[#35625b] hover:text-[#143934]'
+                          }`}
+                        >
+                          یادداشت
+                        </button>
+                      </span>
+                    }
+                    valueLabel={
+                      (thicknessTarget === 'voice'
+                        ? settings.thresholdThicknessPx
+                        : settings.bookmarkThresholdThicknessPx) === 0
+                        ? '۰ (فقط هاله)'
+                        : `${toPersianDigits(
+                            thicknessTarget === 'voice'
+                              ? settings.thresholdThicknessPx
+                              : settings.bookmarkThresholdThicknessPx
+                          )}px`
+                    }
+                    min={0}
                     max={8}
                     step={0.5}
-                    value={settings.thresholdThicknessPx}
-                    onChange={(v) => update({ thresholdThicknessPx: v })}
+                    value={
+                      thicknessTarget === 'voice'
+                        ? settings.thresholdThicknessPx
+                        : settings.bookmarkThresholdThicknessPx
+                    }
+                    isCssRotated={isCssRotated}
+                    onChange={(v) =>
+                      thicknessTarget === 'voice'
+                        ? update({ thresholdThicknessPx: v })
+                        : update({ bookmarkThresholdThicknessPx: v })
+                    }
                   />
                 </div>
               </SectionCard>

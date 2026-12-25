@@ -686,6 +686,12 @@ export default function App() {
     setAslahBookmarks((prev) => [bookmark, ...prev]);
   }, []);
 
+  const handleUpdateAslahBookmark = useCallback((bookmark: AslahBookmark) => {
+    setAslahBookmarks((prev) =>
+      prev.map((bm) => (bm.id === bookmark.id ? bookmark : bm))
+    );
+  }, []);
+
   const handleDeleteAslahBookmark = useCallback((bookmarkId: string) => {
     setAslahBookmarks((prev) => prev.filter((bm) => bm.id !== bookmarkId));
   }, []);
@@ -786,6 +792,7 @@ export default function App() {
             onUpdateVoiceNote={handleUpdateAslahVoiceNote}
             onDeleteVoiceNote={handleDeleteAslahVoiceNote}
             onAddBookmark={handleAddAslahBookmark}
+            onUpdateBookmark={handleUpdateAslahBookmark}
             onDeleteBookmark={handleDeleteAslahBookmark}
             onBack={() => {
               setTargetAslahBookmark(null);
