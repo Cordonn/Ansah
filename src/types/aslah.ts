@@ -73,6 +73,8 @@ export interface AslahSettings {
   fontSizePx: number;
   /** ضخیم (Bold) کردن متن کتاب برای خوانایی بهتر */
   isBold: boolean;
+  /** بوردر لاین: خط نازک سیاه دور نوشته‌ها */
+  textOutlineEnabled: boolean;
   bgColor: string;
   textColor: string;
   paragraphGapEm: number;
@@ -150,6 +152,7 @@ export const DEFAULT_ASLAH_SETTINGS: AslahSettings = {
   customFontName: null,
   fontSizePx: 22,
   isBold: false,
+  textOutlineEnabled: false,
   bgColor: '#f8f5ee',
   textColor: '#1f1c18',
   paragraphGapEm: 1.2,
@@ -271,6 +274,7 @@ export function loadAslahSettings(): AslahSettings {
           ? Math.min(48, Math.max(13, Math.round(p.fontSizePx)))
           : DEFAULT_ASLAH_SETTINGS.fontSizePx,
       isBold: Boolean(p.isBold),
+      textOutlineEnabled: Boolean(p.textOutlineEnabled),
       bgColor: isValidHex(p.bgColor) ? p.bgColor.trim() : DEFAULT_ASLAH_SETTINGS.bgColor,
       textColor: isValidHex(p.textColor) ? p.textColor.trim() : DEFAULT_ASLAH_SETTINGS.textColor,
       paragraphGapEm:

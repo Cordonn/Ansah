@@ -2374,6 +2374,12 @@ export function AslahReaderView({
               fontSize: `${settings.fontSizePx}px`,
               fontWeight: settings.isBold ? 700 : 400,
               lineHeight: settings.lineHeight,
+              ...(settings.textOutlineEnabled
+                ? {
+                    WebkitTextStroke: '0.65px #000000',
+                    paintOrder: 'stroke fill',
+                  }
+                : {}),
             }}
             className="absolute top-0 px-4 text-right"
           >

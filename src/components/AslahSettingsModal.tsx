@@ -356,6 +356,7 @@ export function AslahSettingsModal({
     null
   );
   const [thicknessTarget, setThicknessTarget] = useState<'voice' | 'bookmark'>('voice');
+  const [activeTab, setActiveTab] = useState<'text' | 'colors' | 'audio' | 'threshold'>('text');
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
@@ -759,22 +760,103 @@ export function AslahSettingsModal({
             </div>
           </header>
 
-        {/* بدنه مرتب با فونت فارسی ساده و بزرگ‌تر */}
+          {/* سربرگ‌های پرده‌ای آویزان از زیر نوار تنظیمات با آیکون هر بخش */}
+          <nav
+            aria-label="بخش‌های تنظیمات"
+            onClick={(e) => e.stopPropagation()}
+            className="relative z-10 shrink-0 bg-[#e6eeec] px-3 pb-1"
+          >
+            <div className="mx-auto grid max-w-md grid-cols-4 items-start gap-2">
+              {(
+                [
+                  {
+                    id: 'text' as const,
+                    label: 'متن',
+                    fullTitle: 'متن، چیدمان و جهت صفحه',
+                    icon: <Type className="h-4.5 w-4.5" aria-hidden="true" />,
+                  },
+                  {
+                    id: 'colors' as const,
+                    label: 'رنگ',
+                    fullTitle: 'رنگ صفحه، نوشته و یادداشت',
+                    icon: <Palette className="h-4.5 w-4.5" aria-hidden="true" />,
+                  },
+                  {
+                    id: 'audio' as const,
+                    label: 'صوت',
+                    fullTitle: 'تنظیمات صوت و پخش',
+                    icon: <Volume2 className="h-4.5 w-4.5" aria-hidden="true" />,
+                  },
+                  {
+                    id: 'threshold' as const,
+                    label: 'تراز',
+                    fullTitle: 'ترازبندی، هاله و مگنت متن',
+                    icon: <SlidersHorizontal className="h-4.5 w-4.5" aria-hidden="true" />,
+                  },
+                ]
+              ).map((tab) => {
+                const isActive = activeTab === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    aria-pressed={isActive}
+                    aria-label={tab.fullTitle}
+                    title={tab.fullTitle}
+                    onClick={() => {
+                      setActiveTab(tab.id);
+                      if (scrollRef.current) {
+                        scrollRef.current.scrollTop = 0;
+                      }
+                    }}
+                    className={`group relative flex cursor-pointer flex-col items-center justify-center rounded-b-[18px] border border-t-0 transition-all duration-200 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#163d38]/40 ${
+                      isActive
+                        ? 'z-10 h-14 border-[#0e2a26] bg-[linear-gradient(180deg,#1d524b_0%,#163d38_55%,#0f2e2a_100%)] text-white shadow-[0_8px_14px_-4px_rgba(15,46,42,0.52),inset_3px_0_6px_-4px_rgba(255,255,255,0.28),inset_-3px_0_6px_-4px_rgba(0,0,0,0.3)]'
+                        : 'h-11 border-[#b7cfc9] bg-[linear-gradient(180deg,#fdfefe_0%,#ebf3f1_65%,#dce9e5_100%)] text-[#315d56] shadow-[0_4px_8px_-3px_rgba(20,57,52,0.24),inset_2px_0_5px_-3px_rgba(255,255,255,0.9),inset_-2px_0_5px_-3px_rgba(20,57,52,0.12)] hover:h-12 hover:text-[#143934]'
+                    }`}
+                  >
+                    {/* چین عمودی ظریف شبیه پرده */}
+                    <span
+                      aria-hidden="true"
+                      className={`pointer-events-none absolute inset-y-0 left-1/2 w-[38%] -translate-x-1/2 border-x ${
+                        isActive
+                          ? 'border-white/8 bg-white/[0.04]'
+                          : 'border-[#143934]/[0.06] bg-white/35'
+                      }`}
+                    />
+                    <span className="relative z-10 flex flex-col items-center gap-0.5">
+                      {tab.icon}
+                      <span
+                        className={`text-[10px] leading-none font-bold transition-opacity ${
+                          isActive ? 'opacity-100' : 'opacity-80'
+                        }`}
+                      >
+                        {tab.label}
+                      </span>
+                    </span>
+                    {/* انحنای پایین پرده */}
+                    <span
+                      aria-hidden="true"
+                      className={`pointer-events-none absolute bottom-1 left-1/2 h-0.5 w-6 -translate-x-1/2 rounded-full ${
+                        isActive ? 'bg-[#d8b44c]/75' : 'bg-[#8db0a7]/45'
+                      }`}
+                    />
+                  </button>
+                );
+              })}
+            </div>
+          </nav>
+
+        {/* بدنه تک‌بخشی: فقط تنظیمات سربرگ انتخاب‌شده نمایش داده می‌شود */}
         <div
           ref={scrollRef}
           className={`flex-1 min-h-0 overflow-y-auto overscroll-contain bg-[#e6eeec] ${scrollTouchClass} ${
-            isLandscape ? 'p-3.5 pb-6' : 'p-3.5 pb-8'
+            isLandscape ? 'p-3.5 pt-2 pb-6' : 'p-3.5 pt-2 pb-8'
           }`}
         >
-          <div
-            className={
-              isLandscape
-                ? 'grid grid-cols-2 items-start gap-3.5'
-                : 'space-y-3.5'
-            }
-          >
-            {/* ستون اول: جهت صفحه، متن و رنگ‌ها */}
-            <div className="space-y-3.5">
+          <div className="mx-auto w-full max-w-2xl space-y-3.5">
+            {activeTab === 'text' && (
+              <>
               {/* جهت نمایش صفحه (دکمه واحد سوئیچ عمودی / افقی) */}
               <button
                 type="button"
@@ -812,10 +894,10 @@ export function AslahSettingsModal({
                 icon={<Type className="h-4 w-4" aria-hidden="true" />}
                 title="متن و چیدمان"
               >
-                {/* فونت و دکمه Bold */}
+                {/* فونت، دکمه Bold و دکمه بوردر لاین */}
                 <div className="space-y-2">
                   <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-1.5">
                       <span className="text-sm font-semibold text-[#143934]">
                         فونت
                       </span>
@@ -832,6 +914,32 @@ export function AslahSettingsModal({
                         }`}
                       >
                         B
+                      </button>
+                      <button
+                        type="button"
+                        aria-pressed={settings.textOutlineEnabled}
+                        aria-label="بوردر لاین (خط نازک سیاه دور نوشته)"
+                        title="بوردر لاین (خط نازک سیاه دور نوشته)"
+                        onClick={() =>
+                          update({ textOutlineEnabled: !settings.textOutlineEnabled })
+                        }
+                        className={`inline-flex h-7 cursor-pointer items-center gap-1 rounded-md border px-2 text-xs font-bold transition-colors ${
+                          settings.textOutlineEnabled
+                            ? 'border-[#163d38] bg-[#163d38] text-white'
+                            : 'border-[#b9d2cb] bg-white text-[#143934] hover:bg-[#e8f2ef]'
+                        }`}
+                      >
+                        <span
+                          aria-hidden="true"
+                          style={{
+                            WebkitTextStroke: '0.8px #000000',
+                            paintOrder: 'stroke fill',
+                          }}
+                          className="text-sm leading-none font-extrabold text-white"
+                        >
+                          A
+                        </span>
+                        <span>بوردر لاین</span>
                       </button>
                     </div>
                     <button
@@ -926,8 +1034,11 @@ export function AslahSettingsModal({
                   />
                 </div>
               </SectionCard>
+              </>
+            )}
 
-              {/* رنگ صفحه و نوشته */}
+            {activeTab === 'colors' && (
+              /* رنگ صفحه و نوشته */
               <SectionCard
                 icon={<Palette className="h-4 w-4" aria-hidden="true" />}
                 title="رنگ‌ها"
@@ -1110,11 +1221,10 @@ export function AslahSettingsModal({
                   />
                 </div>
               </SectionCard>
-            </div>
+            )}
 
-            {/* ستون دوم: ضبط صوت و ترازبندی */}
-            <div className="space-y-3.5">
-              {/* صوت و پخش */}
+            {activeTab === 'audio' && (
+              /* صوت و پخش */
               <SectionCard
                 icon={<Volume2 className="h-4 w-4" aria-hidden="true" />}
                 title="صوت و پخش"
@@ -1233,8 +1343,10 @@ export function AslahSettingsModal({
                   />
                 </div>
               </SectionCard>
+            )}
 
-              {/* ترازبندی و هاله */}
+            {activeTab === 'threshold' && (
+              /* ترازبندی و هاله */
               <SectionCard
                 icon={<SlidersHorizontal className="h-4 w-4" aria-hidden="true" />}
                 title="ترازبندی و هاله"
@@ -1434,7 +1546,7 @@ export function AslahSettingsModal({
                   />
                 </div>
               </SectionCard>
-            </div>
+            )}
           </div>
         </div>
         </section>
