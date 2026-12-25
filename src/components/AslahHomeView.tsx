@@ -24,6 +24,7 @@ import {
   normalizeBooksGitHubConfig,
 } from '../utils/githubBooks';
 import { DEFAULT_PERSIAN_FONT_STACK } from '../utils/customFont';
+import { AppUpdateButton } from './AppUpdateButton';
 import { useRotatedScroll } from '../hooks/useRotatedScroll';
 
 interface AslahHomeViewProps {
@@ -203,30 +204,33 @@ export function AslahHomeView({
               <span>نشانک‌ها ({toPersianDigits(resolvedBookmarks.length)})</span>
             </button>
 
-            <button
-              type="button"
-              onClick={() =>
-                onOrientationChange(orientation === 'portrait' ? 'landscape' : 'portrait')
-              }
-              aria-label={
-                orientation === 'portrait'
-                  ? 'تغییر جهت به افقی'
-                  : 'تغییر جهت به عمودی'
-              }
-              title={
-                orientation === 'portrait'
-                  ? 'حالت عمودی (برای افقی بزنید)'
-                  : 'حالت افقی (برای عمودی بزنید)'
-              }
-              className="inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-[#d8b44c]/40 bg-white/10 text-[#f0d88b] transition-all duration-150 hover:border-[#d8b44c]/75 hover:bg-white/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#f5e3a4]"
-            >
-              <Smartphone
-                className={`h-4 w-4 transition-transform duration-200 ${
-                  orientation === 'landscape' ? 'rotate-90' : ''
-                }`}
-                aria-hidden="true"
-              />
-            </button>
+            <div className="flex shrink-0 items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() =>
+                  onOrientationChange(orientation === 'portrait' ? 'landscape' : 'portrait')
+                }
+                aria-label={
+                  orientation === 'portrait'
+                    ? 'تغییر جهت به افقی'
+                    : 'تغییر جهت به عمودی'
+                }
+                title={
+                  orientation === 'portrait'
+                    ? 'حالت عمودی (برای افقی بزنید)'
+                    : 'حالت افقی (برای عمودی بزنید)'
+                }
+                className="inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-[#d8b44c]/40 bg-white/10 text-[#f0d88b] transition-all duration-150 hover:border-[#d8b44c]/75 hover:bg-white/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#f5e3a4]"
+              >
+                <Smartphone
+                  className={`h-4 w-4 transition-transform duration-200 ${
+                    orientation === 'landscape' ? 'rotate-90' : ''
+                  }`}
+                  aria-hidden="true"
+                />
+              </button>
+              <AppUpdateButton repo={githubConfig.repo} />
+            </div>
 
             <span className="text-xs text-[#d8eadf]/75 tabular-nums">
               {toPersianDigits(books.length)} کتاب

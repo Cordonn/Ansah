@@ -73,14 +73,14 @@ jobs:
           ls -la node_modules/@capacitor/android/android/build.gradle || true
           cat android/capacitor.settings.gradle || true
 
-      - name: Configure Android microphone permissions
+      - name: Configure Android microphone and updater permissions
         run: |
           set -e
           node <<'EOF'
           const fs = require('fs');
           const path = require('path');
 
-          // 1) Patch AndroidManifest.xml
+          // 1) Patch AndroidManifest.xml (keep RECORD_AUDIO intact + add REQUEST_INSTALL_PACKAGES)
           const manifestPath = path.join('android', 'app', 'src', 'main', 'AndroidManifest.xml');
           if (!fs.existsSync(manifestPath)) {
             throw new Error(`AndroidManifest.xml not found at ${manifestPath}`);
@@ -93,6 +93,9 @@ jobs:
           if (!manifest.includes('android.permission.MODIFY_AUDIO_SETTINGS')) {
             additions.push('    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />');
           }
+          if (!manifest.includes('android.permission.REQUEST_INSTALL_PACKAGES')) {
+            additions.push('    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />');
+          }
           if (!manifest.includes('android.hardware.microphone')) {
             additions.push('    <uses-feature android:name="android.hardware.microphone" android:required="false" />');
           }
@@ -104,7 +107,32 @@ jobs:
             fs.writeFileSync(manifestPath, manifest, 'utf8');
           }
 
-          // 2) Patch MainActivity.java to proactively prompt for RECORD_AUDIO on Android 6+/HyperOS
+          // 2) Ensure res/xml/file_paths.xml exposes cache-path for APK FileProvider
+          const xmlDir = path.join('android', 'app', 'src', 'main', 'res', 'xml');
+          fs.mkdirSync(xmlDir, { recursive: true });
+          const filePathsPath = path.join(xmlDir, 'file_paths.xml');
+          if (fs.existsSync(filePathsPath)) {
+            let xml = fs.readFileSync(filePathsPath, 'utf8');
+            if (!xml.includes('cache-path')) {
+              xml = xml.replace(
+                '</paths>',
+                '    <cache-path name="apk_cache" path="." />\n</paths>'
+              );
+              fs.writeFileSync(filePathsPath, xml, 'utf8');
+            }
+          } else {
+            fs.writeFileSync(
+              filePathsPath,
+              '<?xml version="1.0" encoding="utf-8"?>\n' +
+                '<paths xmlns:android="http://schemas.android.com/apk/res/android">\n' +
+                '    <external-path name="my_images" path="." />\n' +
+                '    <cache-path name="apk_cache" path="." />\n' +
+                '</paths>\n',
+              'utf8'
+            );
+          }
+
+          // 3) Patch MainActivity.java for RECORD_AUDIO + native GitHub APK self-updater bridge
           function findMainActivity(dir) {
             for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
               const full = path.join(dir, entry.name);
@@ -124,43 +152,215 @@ jobs:
             const current = fs.readFileSync(mainActivityPath, 'utf8');
             const pkgMatch = current.match(/^package\s+[^;]+;/m);
             const pkgLine = pkgMatch ? pkgMatch[0] : 'package com.ansah.app;';
-            const updated = `${pkgLine}
-
-          import android.Manifest;
-          import android.content.pm.PackageManager;
-          import android.os.Build;
-          import android.os.Bundle;
-          import androidx.core.app.ActivityCompat;
-          import androidx.core.content.ContextCompat;
-          import com.getcapacitor.BridgeActivity;
-
-          public class MainActivity extends BridgeActivity {
-              private static final int REQUEST_MIC_PERMISSION = 1001;
-
-              @Override
-              public void onCreate(Bundle savedInstanceState) {
-                  super.onCreate(savedInstanceState);
-                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                      if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO)
-                              != PackageManager.PERMISSION_GRANTED) {
-                          ActivityCompat.requestPermissions(
-                              this,
-                              new String[]{Manifest.permission.RECORD_AUDIO},
-                              REQUEST_MIC_PERMISSION
-                          );
-                      }
-                  }
-              }
-          }
-          `;
-            fs.writeFileSync(mainActivityPath, updated, 'utf8');
+            const javaSource = [
+              pkgLine,
+              '',
+              'import android.Manifest;',
+              'import android.content.Intent;',
+              'import android.content.pm.PackageInfo;',
+              'import android.content.pm.PackageManager;',
+              'import android.net.Uri;',
+              'import android.os.Build;',
+              'import android.os.Bundle;',
+              'import android.provider.Settings;',
+              'import android.webkit.JavascriptInterface;',
+              'import android.webkit.WebView;',
+              'import androidx.core.app.ActivityCompat;',
+              'import androidx.core.content.ContextCompat;',
+              'import androidx.core.content.FileProvider;',
+              'import com.getcapacitor.BridgeActivity;',
+              'import java.io.File;',
+              'import java.io.FileOutputStream;',
+              'import java.io.InputStream;',
+              'import java.net.HttpURLConnection;',
+              'import java.net.URL;',
+              '',
+              'public class MainActivity extends BridgeActivity {',
+              '    private static final int REQUEST_MIC_PERMISSION = 1001;',
+              '    private File pendingApkFile = null;',
+              '',
+              '    @Override',
+              '    public void onCreate(Bundle savedInstanceState) {',
+              '        super.onCreate(savedInstanceState);',
+              '        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {',
+              '            if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO)',
+              '                    != PackageManager.PERMISSION_GRANTED) {',
+              '                ActivityCompat.requestPermissions(',
+              '                    this,',
+              '                    new String[]{Manifest.permission.RECORD_AUDIO},',
+              '                    REQUEST_MIC_PERMISSION',
+              '                );',
+              '            }',
+              '        }',
+              '        attachUpdaterBridge();',
+              '    }',
+              '',
+              '    @Override',
+              '    public void onResume() {',
+              '        super.onResume();',
+              '        attachUpdaterBridge();',
+              '        if (pendingApkFile != null && pendingApkFile.exists()) {',
+              '            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || getPackageManager().canRequestPackageInstalls()) {',
+              '                File ready = pendingApkFile;',
+              '                pendingApkFile = null;',
+              '                launchApkInstaller(ready);',
+              '            }',
+              '        }',
+              '    }',
+              '',
+              '    private void attachUpdaterBridge() {',
+              '        if (this.getBridge() != null && this.getBridge().getWebView() != null) {',
+              '            WebView wv = this.getBridge().getWebView();',
+              '            wv.addJavascriptInterface(new AnsahUpdaterBridge(), "AnsahUpdater");',
+              '        }',
+              '    }',
+              '',
+              '    private String jsEscape(String text) {',
+              '        if (text == null) return "";',
+              '        return text.replace("\\\\", "\\\\\\\\").replace("\'", "\\\\\'").replace("\\n", " ").replace("\\r", " ");',
+              '    }',
+              '',
+              '    private void emitUpdateProgress(final String status, final int progress, final String message) {',
+              '        runOnUiThread(() -> {',
+              '            if (this.getBridge() != null && this.getBridge().getWebView() != null) {',
+              '                String js = "window.__onAnsahUpdateProgress && window.__onAnsahUpdateProgress(\'"',
+              '                    + jsEscape(status) + "\'," + progress + ",\'" + jsEscape(message) + "\');";',
+              '                this.getBridge().getWebView().evaluateJavascript(js, null);',
+              '            }',
+              '        });',
+              '    }',
+              '',
+              '    private void launchApkInstaller(File apkFile) {',
+              '        try {',
+              '            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !getPackageManager().canRequestPackageInstalls()) {',
+              '                pendingApkFile = apkFile;',
+              '                emitUpdateProgress("permission-needed", 100, "اجازه نصب برنامه را فعال کنید و برگردید.");',
+              '                Intent permIntent = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES);',
+              '                permIntent.setData(Uri.parse("package:" + getPackageName()));',
+              '                permIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);',
+              '                startActivity(permIntent);',
+              '                return;',
+              '            }',
+              '            Uri apkUri = FileProvider.getUriForFile(this, getPackageName() + ".fileprovider", apkFile);',
+              '            Intent installIntent = new Intent(Intent.ACTION_VIEW);',
+              '            installIntent.setDataAndType(apkUri, "application/vnd.android.package-archive");',
+              '            installIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);',
+              '            emitUpdateProgress("installing", 100, "در حال باز کردن نصب‌کننده...");',
+              '            startActivity(installIntent);',
+              '        } catch (Exception e) {',
+              '            emitUpdateProgress("error", 0, "خطا در اجرای نصب‌کننده.");',
+              '        }',
+              '    }',
+              '',
+              '    private class AnsahUpdaterBridge {',
+              '        @JavascriptInterface',
+              '        public boolean isNativeUpdaterAvailable() {',
+              '            return true;',
+              '        }',
+              '',
+              '        @JavascriptInterface',
+              '        public int getVersionCode() {',
+              '            try {',
+              '                PackageInfo info = getPackageManager().getPackageInfo(getPackageName(), 0);',
+              '                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {',
+              '                    return (int) info.getLongVersionCode();',
+              '                }',
+              '                return info.versionCode;',
+              '            } catch (Exception e) {',
+              '                return 0;',
+              '            }',
+              '        }',
+              '',
+              '        @JavascriptInterface',
+              '        public String getVersionName() {',
+              '            try {',
+              '                PackageInfo info = getPackageManager().getPackageInfo(getPackageName(), 0);',
+              '                return info.versionName != null ? info.versionName : "1.0.0";',
+              '            } catch (Exception e) {',
+              '                return "1.0.0";',
+              '            }',
+              '        }',
+              '',
+              '        @JavascriptInterface',
+              '        public void downloadAndInstall(final String apkUrl, final String fileName) {',
+              '            new Thread(() -> {',
+              '                HttpURLConnection conn = null;',
+              '                InputStream in = null;',
+              '                FileOutputStream out = null;',
+              '                try {',
+              '                    String currentUrl = apkUrl;',
+              '                    int code = 0;',
+              '                    for (int hops = 0; hops < 8; hops++) {',
+              '                        URL url = new URL(currentUrl);',
+              '                        conn = (HttpURLConnection) url.openConnection();',
+              '                        conn.setInstanceFollowRedirects(true);',
+              '                        conn.setConnectTimeout(15000);',
+              '                        conn.setReadTimeout(30000);',
+              '                        conn.setRequestProperty("Accept", "application/octet-stream");',
+              '                        conn.setRequestProperty("User-Agent", "AnsahAppUpdater/1.0");',
+              '                        code = conn.getResponseCode();',
+              '                        if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308) {',
+              '                            String next = conn.getHeaderField("Location");',
+              '                            conn.disconnect();',
+              '                            conn = null;',
+              '                            if (next == null || next.isEmpty()) break;',
+              '                            currentUrl = next;',
+              '                        } else {',
+              '                            break;',
+              '                        }',
+              '                    }',
+              '                    if (conn == null || code < 200 || code >= 300) {',
+              '                        emitUpdateProgress("error", 0, "خطا در اتصال به گیتهاب.");',
+              '                        return;',
+              '                    }',
+              '                    long total = conn.getContentLengthLong();',
+              '                    File dir = new File(getCacheDir(), "updates");',
+              '                    if (!dir.exists()) dir.mkdirs();',
+              '                    File target = new File(dir, "ansah-update.apk");',
+              '                    if (target.exists()) target.delete();',
+              '                    in = conn.getInputStream();',
+              '                    out = new FileOutputStream(target);',
+              '                    byte[] buf = new byte[16384];',
+              '                    long downloaded = 0;',
+              '                    int len;',
+              '                    int lastPct = -1;',
+              '                    while ((len = in.read(buf)) != -1) {',
+              '                        out.write(buf, 0, len);',
+              '                        downloaded += len;',
+              '                        int pct = total > 0',
+              '                            ? (int) Math.min(99, (downloaded * 100L) / total)',
+              '                            : (int) Math.min(95, Math.max(5, downloaded / 200000L));',
+              '                        if (pct != lastPct) {',
+              '                            lastPct = pct;',
+              '                            emitUpdateProgress("downloading", pct, "");',
+              '                        }',
+              '                    }',
+              '                    out.flush();',
+              '                    out.close();',
+              '                    out = null;',
+              '                    emitUpdateProgress("downloading", 100, "");',
+              '                    launchApkInstaller(target);',
+              '                } catch (Exception e) {',
+              '                    emitUpdateProgress("error", 0, "دانلود نسخه جدید ناموفق بود.");',
+              '                } finally {',
+              '                    try { if (out != null) out.close(); } catch (Exception ignored) {}',
+              '                    try { if (in != null) in.close(); } catch (Exception ignored) {}',
+              '                    if (conn != null) conn.disconnect();',
+              '                }',
+              '            }).start();',
+              '        }',
+              '    }',
+              '}',
+              '',
+            ].join('\n');
+            fs.writeFileSync(mainActivityPath, javaSource, 'utf8');
             console.log(`Patched ${mainActivityPath}`);
           } else {
             console.warn('MainActivity.java not found; skipped Java patch.');
           }
           EOF
 
-          grep -n "RECORD_AUDIO\|MODIFY_AUDIO_SETTINGS" android/app/src/main/AndroidManifest.xml
+          grep -n "RECORD_AUDIO\|MODIFY_AUDIO_SETTINGS\|REQUEST_INSTALL_PACKAGES" android/app/src/main/AndroidManifest.xml
 
       - name: Bump Android versionCode and versionName
         run: |
