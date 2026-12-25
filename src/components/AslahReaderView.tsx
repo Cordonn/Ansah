@@ -411,7 +411,7 @@ const BookParagraphList = memo(function BookParagraphList({
           }}
           style={{
             marginBottom: idx < paragraphs.length - 1 ? `${paragraphGapEm}em` : 0,
-            contain: 'style',
+            contain: 'layout style',
           }}
           className="whitespace-pre-wrap break-words"
         >
@@ -602,6 +602,7 @@ export function AslahReaderView({
   initialBookmarkTargetRef.current = initialBookmarkTarget;
   const userInteractedRef = useRef(false);
   const glideAnimRef = useRef<number | null>(null);
+  const cameraRafRef = useRef<number | null>(null);
   const lastThresholdColorRef = useRef<string | null>(null);
   const pulseTimerRef = useRef<number | null>(null);
 
@@ -764,9 +765,8 @@ export function AslahReaderView({
     []
   );
 
-  const applyCameraImmediate = useCallback(
+  const flushCameraDom = useCallback(
     (next: CameraState) => {
-      cameraRef.current = next;
       const worldEl = worldRef.current;
       if (worldEl) {
         worldEl.style.transform = `translate3d(${next.panX}px, ${next.panY}px, 0) scale(${next.zoom})`;
@@ -780,14 +780,42 @@ export function AslahReaderView({
           locked.dockAnchorLocalY
         );
         if (lockedDockElRef.current) {
-          lockedDockElRef.current.style.top = `${dockY}px`;
+          const isFree = typeof locked.freeWorldX === 'number';
+          lockedDockElRef.current.style.transform = isFree
+            ? `translate3d(0, ${dockY - 48}px, 0) translateX(-50%)`
+            : `translate3d(0, ${dockY - 48}px, 0)`;
         }
         if (locked.useThreshold && lockedDashElRef.current) {
-          lockedDashElRef.current.style.top = `${dockY}px`;
+          lockedDashElRef.current.style.transform = `translate3d(0, ${dockY - 1}px, 0)`;
         }
       }
     },
     [computeLiveLockedDockWorldY]
+  );
+
+  const applyCameraImmediate = useCallback(
+    (next: CameraState) => {
+      if (cameraRafRef.current !== null) {
+        window.cancelAnimationFrame(cameraRafRef.current);
+        cameraRafRef.current = null;
+      }
+      cameraRef.current = next;
+      flushCameraDom(next);
+    },
+    [flushCameraDom]
+  );
+
+  const scheduleCameraImmediate = useCallback(
+    (next: CameraState) => {
+      cameraRef.current = next;
+      if (cameraRafRef.current === null) {
+        cameraRafRef.current = window.requestAnimationFrame(() => {
+          cameraRafRef.current = null;
+          flushCameraDom(cameraRef.current);
+        });
+      }
+    },
+    [flushCameraDom]
   );
 
   const commitCamera = useCallback(
@@ -1118,6 +1146,10 @@ export function AslahReaderView({
   useEffect(() => {
     return () => {
       cancelGlide();
+      if (cameraRafRef.current !== null) {
+        window.cancelAnimationFrame(cameraRafRef.current);
+        cameraRafRef.current = null;
+      }
       if (dwellTimerRef.current !== null) window.clearTimeout(dwellTimerRef.current);
       if (holdTimerRef.current !== null) window.clearTimeout(holdTimerRef.current);
       if (micNoticeTimerRef.current !== null) window.clearTimeout(micNoticeTimerRef.current);
@@ -1767,7 +1799,7 @@ export function AslahReaderView({
       if (lockHorizontalRef.current) {
         // در حالت قفل: فقط حرکت عمودی مجاز است (بدون چپ/راست و بدون زوم)
         const midDy = midLy - prev.lastMidLy;
-        applyCameraImmediate({
+        scheduleCameraImmediate({
           zoom: cam.zoom,
           panX: cam.panX,
           panY: cam.panY + midDy,
@@ -1778,7 +1810,7 @@ export function AslahReaderView({
         const worldX = (prev.lastMidLx - cam.panX) / cam.zoom;
         const worldY = (prev.lastMidLy - cam.panY) / cam.zoom;
 
-        applyCameraImmediate({
+        scheduleCameraImmediate({
           zoom: nextZoom,
           panX: midLx - worldX * nextZoom,
           panY: midLy - worldY * nextZoom,
@@ -1788,7 +1820,6 @@ export function AslahReaderView({
       prev.lastDist = dist;
       prev.lastMidLx = midLx;
       prev.lastMidLy = midLy;
-      scheduleDwellCheck();
       return;
     }
 
@@ -1831,12 +1862,11 @@ export function AslahReaderView({
         (!lockedDragOriginRef.current && Math.hypot(dx, dy) > 1.5)
       ) {
         const cam = cameraRef.current;
-        applyCameraImmediate({
+        scheduleCameraImmediate({
           zoom: cam.zoom,
           panX: lockHorizontalRef.current ? cam.panX : cam.panX + dx,
           panY: cam.panY + dy,
         });
-        scheduleDwellCheck();
       }
     }
   };
@@ -1865,6 +1895,7 @@ export function AslahReaderView({
       if (lockedRecordingRef.current) {
         // در حالت قفل صوت، برداشتن انگشت ضبط را متوقف نمی‌کند
         if (panDragRef.current?.moved) {
+          applyCameraImmediate(cameraRef.current);
           setCamera({ ...cameraRef.current });
           scheduleDwellCheck();
         }
@@ -1884,6 +1915,7 @@ export function AslahReaderView({
         return;
       }
       if (panDragRef.current?.moved) {
+        applyCameraImmediate(cameraRef.current);
         setCamera({ ...cameraRef.current });
         scheduleDwellCheck();
       }
@@ -2010,18 +2042,18 @@ export function AslahReaderView({
       (lockedRecordingRef.current && !lockedDragOriginRef.current && Math.hypot(dx, dy) > 1.5)
     ) {
       const cam = cameraRef.current;
-      applyCameraImmediate({
+      scheduleCameraImmediate({
         zoom: cam.zoom,
         panX: lockHorizontalRef.current ? cam.panX : cam.panX + dx,
         panY: cam.panY + dy,
       });
-      scheduleDwellCheck();
     }
   };
 
   const handleMouseUp = () => {
     if (lockedRecordingRef.current) {
       if (mouseDownRef.current?.moved) {
+        applyCameraImmediate(cameraRef.current);
         setCamera({ ...cameraRef.current });
         scheduleDwellCheck();
       }
@@ -2827,6 +2859,7 @@ export function AslahReaderView({
           style={{
             transform: `translate3d(${cameraRef.current.panX}px, ${cameraRef.current.panY}px, 0) scale(${cameraRef.current.zoom})`,
             transformOrigin: '0 0',
+            backfaceVisibility: 'hidden',
           }}
           className="absolute top-0 left-0 h-0 w-0 will-change-transform"
         >
@@ -2924,13 +2957,15 @@ export function AslahReaderView({
 
               const dashStyle: React.CSSProperties = isFree
                 ? {
-                    top: `${dockWorldY}px`,
+                    top: 0,
+                    transform: `translate3d(0, ${dockWorldY - 1}px, 0)`,
                     borderColor: lockedRecording.color,
                     left: `min(calc(50% - ${Math.round(thresholdWidthPx / 2)}px), calc(50% + ${lockedRecording.freeWorldX}px))`,
                     right: `min(calc(50% - ${Math.round(thresholdWidthPx / 2)}px), calc(50% - ${lockedRecording.freeWorldX}px))`,
                   }
                 : {
-                    top: `${dockWorldY}px`,
+                    top: 0,
+                    transform: `translate3d(0, ${dockWorldY - 1}px, 0)`,
                     borderColor: lockedRecording.color,
                     left: `calc(50% - ${Math.round(thresholdWidthPx / 2)}px)`,
                     right: `-${settings.audioIconGapPx + 18}px`,
@@ -2964,7 +2999,7 @@ export function AslahReaderView({
                         ref={lockedDashElRef}
                         aria-hidden="true"
                         style={dashStyle}
-                        className="pointer-events-none absolute z-20 h-0 -translate-y-px border-t-2 border-dashed opacity-90 will-change-[top]"
+                        className="pointer-events-none absolute z-20 h-0 border-t-2 border-dashed opacity-90 will-change-transform"
                       />
                     </>
                   )}
@@ -2975,14 +3010,13 @@ export function AslahReaderView({
                     data-aslah-control="true"
                     data-aslah-locked-dock="true"
                     style={{
-                      top: `${dockWorldY}px`,
+                      top: 0,
+                      transform: isFree
+                        ? `translate3d(0, ${dockWorldY - 48}px, 0) translateX(-50%)`
+                        : `translate3d(0, ${dockWorldY - 48}px, 0)`,
                       ...anchorXStyle,
                     }}
-                    className={`pointer-events-auto absolute z-30 flex w-9 touch-none flex-col items-center gap-1.5 will-change-[top] ${
-                      isFree
-                        ? '-translate-x-1/2 -translate-y-[48px]'
-                        : '-translate-y-[48px]'
-                    }`}
+                    className="pointer-events-auto absolute z-30 flex w-9 touch-none flex-col items-center gap-1.5 will-change-transform"
                   >
                     {/* قفل بسته بالای میکروفون */}
                     <span
@@ -3418,8 +3452,10 @@ export function AslahReaderView({
                         left: '50%',
                         transform: 'translateX(-50%)',
                       }}
-                      className={`absolute z-10 will-change-[top,height] ${
-                        isUnlocked ? 'pointer-events-auto' : 'pointer-events-none'
+                      className={`absolute z-10 ${
+                        isUnlocked
+                          ? 'pointer-events-auto will-change-[top,height]'
+                          : 'pointer-events-none'
                       }`}
                     >
                       {settings.thresholdHaloEnabled && (
@@ -3615,7 +3651,9 @@ export function AslahReaderView({
                     data-aslah-control="true"
                     dir="ltr"
                     style={widgetStyle}
-                    className={`absolute flex whitespace-nowrap will-change-[top] ${
+                    className={`absolute flex whitespace-nowrap ${
+                      isUnlocked ? 'will-change-[top]' : ''
+                    } ${
                       isVerticalVisible
                         ? 'flex-col items-center gap-2'
                         : 'items-center gap-2'
