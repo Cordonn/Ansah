@@ -2635,7 +2635,7 @@ export function AslahReaderView({
           onClick={onBack}
           aria-label="بازگشت به کتابخانه اصلح"
           title="بازگشت"
-          className={`inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full backdrop-blur-[2px] transition-colors ${subtleBtnClass}`}
+          className={`inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full transition-colors ${subtleBtnClass}`}
         >
           <ArrowRight className="h-4 w-4" aria-hidden="true" />
         </button>
