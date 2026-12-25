@@ -54,6 +54,8 @@ export interface AslahVoiceNote {
   color: string;
   /** آیا در زمان ایجاد/نمایش، آستانه دوخطی فعال است؟ */
   hasThreshold: boolean;
+  /** آیا تراز این صوت به‌صورت دستی توسط کاربر حذف شده است؟ */
+  thresholdRemoved?: boolean;
   /** فاصله خط بالا از مرکز آیکون صوت (منفی یعنی بالاتر) */
   topOffsetPx: number;
   /** فاصله خط پایین از مرکز آیکون صوت (مثبت یعنی پایین‌تر) */

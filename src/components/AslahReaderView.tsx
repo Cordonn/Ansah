@@ -6,7 +6,7 @@ import {
   Check,
   ChevronLeft,
   GripHorizontal,
-  Magnet,
+  Lock,
   MapPin,
   Mic,
   MoveHorizontal,
@@ -15,6 +15,7 @@ import {
   Pencil,
   Play,
   Trash2,
+  Unlock,
   Volume2,
   X,
 } from 'lucide-react';
@@ -102,6 +103,7 @@ interface LockedRecordingState {
   freeWorldX?: number;
   paragraphIndex: number;
   offsetY: number;
+  useThreshold: boolean;
 }
 
 const MIN_ZOOM = 0.02; // دور شدن بسیار زیاد در بیابان کاغذ (۲٪)
@@ -119,30 +121,6 @@ function loadHorizontalLock(): boolean {
 function clampZoom(z: number): number {
   if (!Number.isFinite(z)) return 1;
   return Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, z));
-}
-
-function BrokenMagnetIcon({ className = 'h-4 w-4' }: { className?: string }) {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.9"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      className={className}
-      aria-hidden="true"
-    >
-      <g transform="translate(-0.6, 0) rotate(-8 6 14)">
-        <path d="M4.5 5.5v7a6 6 0 0 0 6 6V14.5a2 2 0 0 1-2-2v-7Z" />
-        <line x1="4.5" y1="9" x2="8.5" y2="9" />
-      </g>
-      <g transform="translate(0.6, 0) rotate(8 18 14)">
-        <path d="M19.5 5.5v7a6 6 0 0 1-6 6V14.5a2 2 0 0 0 2-2v-7Z" />
-        <line x1="15.5" y1="9" x2="19.5" y2="9" />
-      </g>
-    </svg>
-  );
 }
 
 interface WordCharRange {
@@ -766,11 +744,11 @@ export function AslahReaderView({
   }, [baseViewportW, settings.lineWidthPercent]);
 
   const computeLiveLockedDockWorldY = useCallback(
-    (cam: CameraState, topWorldY: number): number => {
+    (cam: CameraState, topWorldY: number, clampToTop = true): number => {
       const vp = viewportRef.current;
       const viewH = vp ? vp.clientHeight : 760;
       const targetWorldY = (viewH * 0.48 - cam.panY) / Math.max(MIN_ZOOM, cam.zoom);
-      return Math.max(topWorldY + 28, targetWorldY);
+      return clampToTop ? Math.max(topWorldY + 28, targetWorldY) : targetWorldY;
     },
     []
   );
@@ -784,11 +762,15 @@ export function AslahReaderView({
       }
       const locked = lockedRecordingRef.current;
       if (locked) {
-        const dockY = computeLiveLockedDockWorldY(next, locked.topWorldY);
+        const dockY = computeLiveLockedDockWorldY(
+          next,
+          locked.topWorldY,
+          locked.useThreshold
+        );
         if (lockedDockElRef.current) {
           lockedDockElRef.current.style.top = `${dockY}px`;
         }
-        if (lockedDashElRef.current) {
+        if (locked.useThreshold && lockedDashElRef.current) {
           lockedDashElRef.current.style.top = `${dockY}px`;
         }
       }
@@ -1304,6 +1286,7 @@ export function AslahReaderView({
       bottomWorldY: number;
       color: string;
       freeWorldX?: number;
+      useThreshold?: boolean;
       cancel?: boolean;
     }) => {
       const rec = mediaRecorderRef.current;
@@ -1362,6 +1345,30 @@ export function AslahReaderView({
         lastThresholdColorRef.current = color;
 
         if (lockedOverride && !lockedOverride.cancel) {
+          if (!lockedOverride.useThreshold) {
+            const newNote: AslahVoiceNote = {
+              id,
+              bookId: book.id,
+              paragraphIndex: meta.paragraphIndex,
+              offsetY: meta.offsetY,
+              fallbackY: meta.anchorY,
+              ...(typeof lockedOverride.freeWorldX === 'number'
+                ? { freeWorldX: Math.round(lockedOverride.freeWorldX) }
+                : {}),
+              durationSec,
+              color,
+              hasThreshold: false,
+              topOffsetPx: -28,
+              bottomOffsetPx: 28,
+              bandShiftPx: 0,
+              isLocked: true,
+              createdAt: Date.now(),
+            };
+            onAddVoiceNote(newNote);
+            showTempNotice('ضبط صوت ثبت شد.');
+            return;
+          }
+
           let finalTop = lockedOverride.topWorldY;
           let finalBottom = Math.max(finalTop + 16, lockedOverride.bottomWorldY);
           let detectedWords: ReturnType<typeof detectWordRangeInBand> = null;
@@ -1519,8 +1526,9 @@ export function AslahReaderView({
         ? settings.thresholdManualColor
         : pickRandomThresholdColor(previousColor);
 
+    const useThreshold = settings.thresholdEnabled;
     let topWorldY = meta.anchorY;
-    if (settings.textMagnetEnabled) {
+    if (useThreshold && settings.textMagnetEnabled) {
       const snapped = snapBoundsToTextLines(
         meta.anchorY,
         meta.anchorY + 16,
@@ -1541,17 +1549,23 @@ export function AslahReaderView({
       ...(typeof meta.freeWorldX === 'number' ? { freeWorldX: meta.freeWorldX } : {}),
       paragraphIndex: meta.paragraphIndex,
       offsetY: meta.offsetY,
+      useThreshold,
     };
     lockedRecordingRef.current = lockedState;
     setRecordingLockHover(false);
     setLockedRecording(lockedState);
-    showTempNotice('ضبط قفل شد؛ پایین بروید و تیک را بزنید.');
+    showTempNotice(
+      useThreshold
+        ? 'ضبط قفل شد؛ پایین بروید و تیک را بزنید.'
+        : 'ضبط قفل شد؛ برای پایان تیک را بزنید.'
+    );
   }, [
     isCssRotated,
     paragraphWordRanges,
     paragraphs,
     settings.textMagnetEnabled,
     settings.thresholdColorMode,
+    settings.thresholdEnabled,
     settings.thresholdManualColor,
     showTempNotice,
     voiceNotes,
@@ -2790,18 +2804,14 @@ export function AslahReaderView({
                     <span
                       className={`inline-flex h-9 w-9 items-center justify-center rounded-full border-2 shadow-lg transition-colors ${
                         recordingLockHover
-                          ? settings.textMagnetEnabled
-                            ? 'border-black/25 bg-white/95 text-neutral-700'
-                            : 'border-[#163d38] bg-[#163d38] text-white'
-                          : settings.textMagnetEnabled
-                            ? 'border-black/15 bg-white/75 text-neutral-500/70'
-                            : 'border-[#b91c1c]/40 bg-white/95 text-[#143934]'
+                          ? 'border-[#163d38] bg-[#163d38] text-white'
+                          : 'border-[#b91c1c]/40 bg-white/95 text-[#143934]'
                       }`}
                     >
-                      {settings.textMagnetEnabled ? (
-                        <Magnet className="h-3.5 w-3.5 opacity-75" aria-hidden="true" />
+                      {recordingLockHover ? (
+                        <Lock className="h-4 w-4" aria-hidden="true" />
                       ) : (
-                        <BrokenMagnetIcon className="h-4 w-4" />
+                        <Unlock className="h-4 w-4" aria-hidden="true" />
                       )}
                     </span>
                     <span
@@ -2820,11 +2830,12 @@ export function AslahReaderView({
               </div>
             )}
 
-            {/* حالت ضبط قفل‌شده: تراز بالایی ثابت + خط‌چین افقی از تیک میکروفون + داک متحرک میکروفون، قفل و تیک/ضربدر */}
+            {/* حالت ضبط قفل‌شده: تراز و خط‌چین افقی فقط در صورت فعال بودن «تعیین آستانه» */}
             {lockedRecording && (() => {
               const dockWorldY = computeLiveLockedDockWorldY(
                 cameraRef.current,
-                lockedRecording.topWorldY
+                lockedRecording.topWorldY,
+                lockedRecording.useThreshold
               );
               const isFree = typeof lockedRecording.freeWorldX === 'number';
               const anchorXStyle = isFree
@@ -2847,34 +2858,38 @@ export function AslahReaderView({
 
               return (
                 <>
-                  {/* تراز بالایی ثبت‌شده روی خط اصلی متن */}
-                  <div
-                    style={{
-                      top: lockedRecording.topWorldY,
-                      width: `${thresholdWidthPx}px`,
-                      left: '50%',
-                      transform: 'translateX(-50%)',
-                    }}
-                    className="pointer-events-none absolute z-20"
-                  >
-                    <div
-                      style={{
-                        height: Math.max(2, settings.thresholdThicknessPx),
-                        backgroundColor: lockedRecording.color,
-                      }}
-                      className="w-full rounded-full shadow-xs"
-                    />
-                  </div>
+                  {lockedRecording.useThreshold && (
+                    <>
+                      {/* تراز بالایی ثبت‌شده روی خط اصلی متن */}
+                      <div
+                        style={{
+                          top: lockedRecording.topWorldY,
+                          width: `${thresholdWidthPx}px`,
+                          left: '50%',
+                          transform: 'translateX(-50%)',
+                        }}
+                        className="pointer-events-none absolute z-20"
+                      >
+                        <div
+                          style={{
+                            height: Math.max(2, settings.thresholdThicknessPx),
+                            backgroundColor: lockedRecording.color,
+                          }}
+                          className="w-full rounded-full shadow-xs"
+                        />
+                      </div>
 
-                  {/* خط‌چین افقی از تیک میکروفون روی عرض متن */}
-                  <div
-                    ref={lockedDashElRef}
-                    aria-hidden="true"
-                    style={dashStyle}
-                    className="pointer-events-none absolute z-20 h-0 border-t-2 border-dashed opacity-90 will-change-[top]"
-                  />
+                      {/* خط‌چین افقی از تیک میکروفون روی عرض متن */}
+                      <div
+                        ref={lockedDashElRef}
+                        aria-hidden="true"
+                        style={dashStyle}
+                        className="pointer-events-none absolute z-20 h-0 border-t-2 border-dashed opacity-90 will-change-[top]"
+                      />
+                    </>
+                  )}
 
-                  {/* داک متحرک میکروفون + قفل + دکمه تیک/ضربدر درهم‌رفته (هم‌تراز با خط‌چین افقی) */}
+                  {/* داک متحرک میکروفون + قفل بسته + دکمه تیک/ضربدر */}
                   <div
                     ref={lockedDockElRef}
                     data-aslah-control="true"
@@ -2888,23 +2903,14 @@ export function AslahReaderView({
                         : '-translate-y-[calc(100%-18px)]'
                     }`}
                   >
-                    {/* قفل فعال بالای میکروفون (در حالت فعال بودن مگنت، آهنربای ریز و بی‌رنگ نمایش داده می‌شود) */}
-                    {settings.textMagnetEnabled ? (
-                      <span
-                        className="inline-flex h-5 w-5 items-center justify-center rounded-full border border-black/15 bg-white/75 text-neutral-500/75 shadow-xs"
-                        aria-hidden="true"
-                      >
-                        <Magnet className="h-2.5 w-2.5" />
-                      </span>
-                    ) : (
-                      <span
-                        style={{ backgroundColor: lockedRecording.color }}
-                        className="inline-flex h-6 w-6 items-center justify-center rounded-full text-white shadow-md ring-2 ring-white"
-                        aria-hidden="true"
-                      >
-                        <BrokenMagnetIcon className="h-3.5 w-3.5" />
-                      </span>
-                    )}
+                    {/* قفل بسته بالای میکروفون */}
+                    <span
+                      style={{ backgroundColor: lockedRecording.color }}
+                      className="inline-flex h-6 w-6 items-center justify-center rounded-full text-white shadow-md ring-2 ring-white"
+                      aria-hidden="true"
+                    >
+                      <Lock className="h-3.5 w-3.5" aria-hidden="true" />
+                    </span>
 
                     {/* میکروفون در حال ضبط */}
                     <span
@@ -2918,25 +2924,37 @@ export function AslahReaderView({
                       <Mic className="relative h-4.5 w-4.5" aria-hidden="true" />
                     </span>
 
-                    {/* تیک ثبت تراز پایینی + ضربدر کوچک درهم‌رفته با تیک */}
+                    {/* تیک ثبت و پایان ضبط + ضربدر لغو */}
                     <div className="inline-flex items-center">
                       <button
                         type="button"
                         onClick={(e) => {
                           e.stopPropagation();
-                          const bottomWorldY = computeLiveLockedDockWorldY(
-                            cameraRef.current,
-                            lockedRecording.topWorldY
-                          );
+                          const bottomWorldY = lockedRecording.useThreshold
+                            ? computeLiveLockedDockWorldY(
+                                cameraRef.current,
+                                lockedRecording.topWorldY,
+                                true
+                              )
+                            : lockedRecording.topWorldY;
                           stopRecordingAndSave({
                             topWorldY: lockedRecording.topWorldY,
                             bottomWorldY,
                             color: lockedRecording.color,
                             freeWorldX: lockedRecording.freeWorldX,
+                            useThreshold: lockedRecording.useThreshold,
                           });
                         }}
-                        aria-label="ثبت تراز پایین و پایان ضبط"
-                        title="ثبت تراز پایین و ذخیره ضبط"
+                        aria-label={
+                          lockedRecording.useThreshold
+                            ? 'ثبت تراز پایین و پایان ضبط'
+                            : 'پایان و ذخیره ضبط'
+                        }
+                        title={
+                          lockedRecording.useThreshold
+                            ? 'ثبت تراز پایین و ذخیره ضبط'
+                            : 'پایان و ذخیره ضبط'
+                        }
                         className="relative z-10 inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-full bg-[#15803d] text-white shadow-lg ring-2 ring-white hover:bg-[#166534] active:scale-95"
                       >
                         <Check className="h-5 w-5 stroke-[2.5]" aria-hidden="true" />
@@ -2949,6 +2967,7 @@ export function AslahReaderView({
                             topWorldY: lockedRecording.topWorldY,
                             bottomWorldY: lockedRecording.topWorldY,
                             color: lockedRecording.color,
+                            useThreshold: lockedRecording.useThreshold,
                             cancel: true,
                           });
                         }}
@@ -3265,7 +3284,7 @@ export function AslahReaderView({
             {/* صوت‌های ذخیره‌شده و خطوط آستانه همراه با متن روی بوم بی‌نهایت */}
             {voiceNotes.map((note) => {
               const showThreshold =
-                note.hasThreshold || settings.thresholdEnabled;
+                !note.thresholdRemoved && (note.hasThreshold || settings.thresholdEnabled);
               const cachedThreshold =
                 showThreshold && hasWordAnchor(note)
                   ? thresholdBounds[note.id]
@@ -3437,15 +3456,23 @@ export function AslahReaderView({
                               type="button"
                               onClick={(e) => {
                                 e.stopPropagation();
-                                const snap = voiceEditSnapshotRef.current[note.id];
                                 delete voiceEditSnapshotRef.current[note.id];
                                 onUpdateVoiceNote(note.id, {
-                                  ...(snap ?? {}),
+                                  hasThreshold: false,
+                                  thresholdRemoved: true,
                                   isLocked: true,
+                                  startParagraphIndex: undefined,
+                                  startWordIndex: undefined,
+                                  endParagraphIndex: undefined,
+                                  endWordIndex: undefined,
+                                  topOffsetPx: -28,
+                                  bottomOffsetPx: 28,
+                                  bandShiftPx: 0,
                                 });
+                                showTempNotice('تراز حذف شد.');
                               }}
-                              aria-label="لغو تغییر تراز"
-                              title="لغو"
+                              aria-label="حذف کامل تراز"
+                              title="حذف تراز"
                               className="relative z-20 ms-1.5 inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-full bg-[#fee2e2] text-[#b91c1c] shadow-sm ring-1 ring-black/10 hover:bg-[#fecaca] active:scale-95"
                             >
                               <X className="h-3 w-3 stroke-[2.75]" aria-hidden="true" />
