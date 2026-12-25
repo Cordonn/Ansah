@@ -47,12 +47,15 @@ import {
 } from '../utils/aslahAudioDb';
 import { isDarkHexColor } from '../types/studySettings';
 import { AslahSettingsModal } from './AslahSettingsModal';
+import { getCssRotateSign } from '../utils/orientation';
 
 interface AslahReaderViewProps {
   book: AslahBookItem;
   orientation: 'portrait' | 'landscape';
+  landscapeSide?: 'right' | 'left';
   isCssRotated: boolean;
   onOrientationChange: (next: 'portrait' | 'landscape') => void;
+  onRotateIconTap?: () => void;
   settings: AslahSettings;
   savedPosition: AslahDwellPosition | null;
   voiceNotes: AslahVoiceNote[];
@@ -143,6 +146,12 @@ function measureRectWorldBounds(
 ): { top: number; bottom: number } {
   const safeZoom = Math.max(MIN_ZOOM, zoom);
   if (isCssRotated) {
+    if (getCssRotateSign() === -1) {
+      return {
+        top: (rect.left - articleRect.left) / safeZoom,
+        bottom: (rect.right - articleRect.left) / safeZoom,
+      };
+    }
     return {
       top: (articleRect.right - rect.right) / safeZoom,
       bottom: (articleRect.right - rect.left) / safeZoom,
@@ -502,8 +511,10 @@ function computeBookmarkBounds(
 export function AslahReaderView({
   book,
   orientation,
+  landscapeSide = 'right',
   isCssRotated,
   onOrientationChange,
+  onRotateIconTap,
   settings,
   savedPosition,
   voiceNotes,
@@ -780,6 +791,12 @@ export function AslahReaderView({
       if (!vp) return { lx: clientX, ly: clientY };
       const rect = vp.getBoundingClientRect();
       if (isCssRotated) {
+        if (getCssRotateSign() === -1) {
+          return {
+            lx: rect.bottom - clientY,
+            ly: clientX - rect.left,
+          };
+        }
         return {
           lx: clientY - rect.top,
           ly: rect.right - clientX,
@@ -2066,7 +2083,9 @@ export function AslahReaderView({
 
     const onMove = (ev: PointerEvent) => {
       if (ev.cancelable) ev.preventDefault();
-      const screenDy = isCssRotated ? -(ev.clientX - lastX) : ev.clientY - lastY;
+      const screenDy = isCssRotated
+        ? (ev.clientX - lastX) * -getCssRotateSign()
+        : ev.clientY - lastY;
       lastX = ev.clientX;
       lastY = ev.clientY;
       if (screenDy === 0) return;
@@ -2241,7 +2260,9 @@ export function AslahReaderView({
 
     const onMove = (ev: PointerEvent) => {
       if (ev.cancelable) ev.preventDefault();
-      const screenDy = isCssRotated ? -(ev.clientX - lastX) : ev.clientY - lastY;
+      const screenDy = isCssRotated
+        ? (ev.clientX - lastX) * -getCssRotateSign()
+        : ev.clientY - lastY;
       lastX = ev.clientX;
       lastY = ev.clientY;
       if (screenDy === 0) return;
@@ -3985,6 +4006,7 @@ export function AslahReaderView({
         <AslahSettingsModal
           settings={settings}
           orientation={orientation}
+          landscapeSide={landscapeSide}
           isLandscape={isLandscape}
           isCssRotated={isCssRotated}
           hasBookmarks={bookmarks.length > 0}
@@ -4029,6 +4051,7 @@ export function AslahReaderView({
             });
           }}
           onOrientationChange={onOrientationChange}
+          onRotateIconTap={onRotateIconTap}
           onChange={onSettingsChange}
           onClose={() => setShowSettings(false)}
         />

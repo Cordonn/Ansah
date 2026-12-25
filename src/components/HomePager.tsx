@@ -1,4 +1,5 @@
 import { ReactNode, useRef, useState } from 'react';
+import { getCssRotateSign } from '../utils/orientation';
 
 export type HomeSection = 'ansah' | 'aslah';
 
@@ -36,9 +37,10 @@ export function HomePager({
   };
 
   const getCoords = (touch: { clientX: number; clientY: number }) => {
-    // در چرخش ۹۰ درجه ساعتگرد، راست-به-چپ دیداری برابر با کاهش clientY است
+    // در چرخش ۹۰ درجه ساعتگرد، راست-به-چپ دیداری برابر با کاهش clientY است (در -۹۰ برعکس)
     if (isCssRotated) {
-      return { axis: touch.clientY, cross: touch.clientX };
+      const sign = getCssRotateSign();
+      return { axis: touch.clientY * sign, cross: touch.clientX * sign };
     }
     return { axis: touch.clientX, cross: touch.clientY };
   };
@@ -68,8 +70,9 @@ export function HomePager({
       return;
     }
     const t = e.touches[0];
-    const axis = isCssRotated ? t.clientY : t.clientX;
-    const cross = isCssRotated ? t.clientX : t.clientY;
+    const sign = getCssRotateSign();
+    const axis = isCssRotated ? t.clientY * sign : t.clientX;
+    const cross = isCssRotated ? t.clientX * sign : t.clientY;
     const deltaAxis = axis - startAxisRef.current;
     const deltaCross = cross - startCrossRef.current;
 

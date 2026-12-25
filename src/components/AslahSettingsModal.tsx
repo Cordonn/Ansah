@@ -36,6 +36,7 @@ import {
   installAslahCustomFont,
 } from '../utils/aslahAudioDb';
 import { useRotatedScroll } from '../hooks/useRotatedScroll';
+import { getCssRotateSign } from '../utils/orientation';
 
 const BG_SWATCHES = [
   '#f8f5ee',
@@ -158,7 +159,9 @@ const SliderRow = memo(function SliderRow({
 
   const computeFromClient = (clientX: number, clientY: number, rect: DOMRect) => {
     const rawRatio = isCssRotated
-      ? (rect.bottom - clientY) / Math.max(1, rect.height)
+      ? getCssRotateSign() === -1
+        ? (clientY - rect.top) / Math.max(1, rect.height)
+        : (rect.bottom - clientY) / Math.max(1, rect.height)
       : (rect.right - clientX) / Math.max(1, rect.width);
     const ratio = Math.min(1, Math.max(0, rawRatio));
     const rawVal = min + ratio * span;
@@ -319,6 +322,7 @@ function SectionCard({ icon, title, children }: SectionCardProps) {
 interface AslahSettingsModalProps {
   settings: AslahSettings;
   orientation: 'portrait' | 'landscape';
+  landscapeSide?: 'right' | 'left';
   isLandscape: boolean;
   isCssRotated: boolean;
   hasBookmarks?: boolean;
@@ -326,6 +330,7 @@ interface AslahSettingsModalProps {
   getHorizontalCamera?: () => { panXOffset: number; zoom: number };
   onApplyHorizontalCamera?: (next: { panXOffset?: number; zoom?: number }) => void;
   onOrientationChange: (next: 'portrait' | 'landscape') => void;
+  onRotateIconTap?: () => void;
   onChange: (next: AslahSettings) => void;
   onClose: () => void;
 }
@@ -333,6 +338,7 @@ interface AslahSettingsModalProps {
 export function AslahSettingsModal({
   settings,
   orientation,
+  landscapeSide = 'right',
   isLandscape,
   isCssRotated,
   hasBookmarks = false,
@@ -340,6 +346,7 @@ export function AslahSettingsModal({
   getHorizontalCamera,
   onApplyHorizontalCamera,
   onOrientationChange,
+  onRotateIconTap,
   onChange,
   onClose,
 }: AslahSettingsModalProps) {
@@ -878,19 +885,28 @@ export function AslahSettingsModal({
           <div className="mx-auto w-full max-w-2xl space-y-3.5">
             {activeTab === 'text' && (
               <>
-              {/* جهت نمایش صفحه (دکمه واحد سوئیچ عمودی / افقی) */}
+              {/* جهت نمایش صفحه (یک ضربه: عمودی/افقی | دو ضربه سریع در حالت افقی: افقی برعکس) */}
               <button
                 type="button"
                 onClick={() => {
                   flashPeekBehind();
-                  onOrientationChange(
-                    orientation === 'portrait' ? 'landscape' : 'portrait'
-                  );
+                  if (onRotateIconTap) {
+                    onRotateIconTap();
+                  } else {
+                    onOrientationChange(
+                      orientation === 'portrait' ? 'landscape' : 'portrait'
+                    );
+                  }
                 }}
                 aria-label={
                   orientation === 'portrait'
                     ? 'تغییر جهت صفحه به افقی'
-                    : 'تغییر جهت صفحه به عمودی'
+                    : 'تغییر جهت صفحه به عمودی (دوبار ضربه برای افقی برعکس)'
+                }
+                title={
+                  orientation === 'portrait'
+                    ? 'حالت عمودی (برای افقی بزنید)'
+                    : 'یک ضربه: عمودی | دو ضربه سریع: افقی برعکس'
                 }
                 className="flex w-full cursor-pointer items-center justify-between gap-2 rounded-2xl border border-[#b9cec8] bg-white px-4 py-3 shadow-sm transition-colors hover:bg-[#f4f9f7]"
               >
@@ -898,7 +914,11 @@ export function AslahSettingsModal({
                   <span className="inline-flex h-7 w-7 items-center justify-center rounded-md bg-[#163d38]/10 text-[#163d38]">
                     <Smartphone
                       className={`h-4 w-4 transition-transform duration-300 ${
-                        orientation === 'landscape' ? 'rotate-90' : ''
+                        orientation === 'landscape'
+                          ? landscapeSide === 'left'
+                            ? '-rotate-90'
+                            : 'rotate-90'
+                          : ''
                       }`}
                       aria-hidden="true"
                     />
@@ -906,7 +926,11 @@ export function AslahSettingsModal({
                   <span>جهت صفحه</span>
                 </div>
                 <span className="inline-flex h-8 items-center rounded-lg bg-[#163d38] px-3.5 text-xs font-bold text-white">
-                  {orientation === 'landscape' ? 'افقی' : 'عمودی'}
+                  {orientation === 'landscape'
+                    ? landscapeSide === 'left'
+                      ? 'افقی (برعکس)'
+                      : 'افقی'
+                    : 'عمودی'}
                 </span>
               </button>
 

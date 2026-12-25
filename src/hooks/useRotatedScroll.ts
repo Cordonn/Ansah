@@ -1,4 +1,5 @@
 import { RefObject, useEffect } from 'react';
+import { getCssRotateSign } from '../utils/orientation';
 
 /**
  * فعال‌سازی اسکرول لمسی عمودی داخل لایه‌ای که با CSS `rotate(90deg)` چرخانده شده است.
@@ -65,7 +66,7 @@ export function useRotatedScroll<T extends HTMLElement>(
         dragging = true;
       }
 
-      const stepDx = t.clientX - lastX;
+      const stepDx = (t.clientX - lastX) * getCssRotateSign();
       lastX = t.clientX;
 
       const prevTop = el.scrollTop;

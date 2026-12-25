@@ -64,6 +64,12 @@ const PROGRESS_STORAGE_KEY = 'arabic_learning_progress_v1';
 const GITHUB_CONFIG_STORAGE_KEY = 'arabic_learning_github_cfg_v1';
 const ORIENTATION_STORAGE_KEY = 'ansah_orientation_v1';
 const LAST_HOME_SECTION_KEY = 'ansah_last_home_section_v1';
+import {
+  LandscapeSide,
+  loadLandscapeSide,
+  saveLandscapeSide,
+  setCssRotateSign,
+} from './utils/orientation';
 
 function loadLastHomeSection(): HomeSection {
   try {
@@ -97,7 +103,16 @@ function loadOrientation(): AppOrientation {
   }
 }
 
-function tryLockNativeOrientation(mode: AppOrientation): void {
+function tryLockNativeOrientation(
+  mode: AppOrientation,
+  landscapeSide: LandscapeSide
+): void {
+  const target =
+    mode === 'portrait'
+      ? 'portrait'
+      : landscapeSide === 'left'
+        ? 'landscape-secondary'
+        : 'landscape-primary';
   try {
     const win = window as unknown as {
       Capacitor?: {
@@ -110,7 +125,11 @@ function tryLockNativeOrientation(mode: AppOrientation): void {
     };
     const capLock = win.Capacitor?.Plugins?.ScreenOrientation?.lock;
     if (typeof capLock === 'function') {
-      void capLock({ orientation: mode }).catch(() => {});
+      void capLock({ orientation: target }).catch(() => {
+        if (mode === 'landscape') {
+          void capLock({ orientation: 'landscape' }).catch(() => {});
+        }
+      });
     }
   } catch {
     // Ignore when Capacitor plugin is unavailable
@@ -121,7 +140,11 @@ function tryLockNativeOrientation(mode: AppOrientation): void {
       lock?: (orientation: string) => Promise<void>;
     };
     if (so && typeof so.lock === 'function') {
-      void so.lock(mode).catch(() => {});
+      void so.lock(target).catch(() => {
+        if (mode === 'landscape') {
+          void so.lock('landscape').catch(() => {});
+        }
+      });
     }
   } catch {
     // Ignore when browser forbids programmatic orientation lock
@@ -295,6 +318,10 @@ export default function App() {
   const [orientation, setOrientation] = useState<AppOrientation>(() =>
     loadOrientation()
   );
+  const [landscapeSide, setLandscapeSide] = useState<LandscapeSide>(() =>
+    loadLandscapeSide()
+  );
+  const rotateTapTimerRef = useRef<number | null>(null);
   const [studySettings, setStudySettings] = useState<StudySettings>(() =>
     loadStudySettings()
   );
@@ -394,7 +421,39 @@ export default function App() {
     } catch {
       // Ignore storage quota errors
     }
-    tryLockNativeOrientation(orientation);
+    saveLandscapeSide(landscapeSide);
+    setCssRotateSign(landscapeSide);
+    tryLockNativeOrientation(orientation, landscapeSide);
+  }, [orientation, landscapeSide]);
+
+  useEffect(() => {
+    return () => {
+      if (rotateTapTimerRef.current !== null) {
+        window.clearTimeout(rotateTapTimerRef.current);
+      }
+    };
+  }, []);
+
+  // یک ضربه در حالت عمودی → افقی؛ یک ضربه در حالت افقی → عمودی؛ دو ضربه سریع در حالت افقی → برعکس کردن جهت افقی
+  const handleRotateIconTap = useCallback(() => {
+    if (orientation === 'portrait') {
+      if (rotateTapTimerRef.current !== null) {
+        window.clearTimeout(rotateTapTimerRef.current);
+        rotateTapTimerRef.current = null;
+      }
+      setOrientation('landscape');
+      return;
+    }
+    if (rotateTapTimerRef.current !== null) {
+      window.clearTimeout(rotateTapTimerRef.current);
+      rotateTapTimerRef.current = null;
+      setLandscapeSide((prev) => (prev === 'right' ? 'left' : 'right'));
+      return;
+    }
+    rotateTapTimerRef.current = window.setTimeout(() => {
+      rotateTapTimerRef.current = null;
+      setOrientation('portrait');
+    }, 280);
   }, [orientation]);
 
   useEffect(() => {
@@ -725,7 +784,7 @@ export default function App() {
         left: '50%',
         width: `${viewport.height}px`,
         height: `${viewport.width}px`,
-        transform: 'translate(-50%, -50%) rotate(90deg)',
+        transform: `translate(-50%, -50%) rotate(${landscapeSide === 'left' ? -90 : 90}deg)`,
         transformOrigin: 'center center',
         overflow: 'hidden',
       }
@@ -748,6 +807,7 @@ export default function App() {
   return (
     <div
       data-orientation={orientation}
+      data-landscape-side={landscapeSide}
       className="relative h-dvh w-full overflow-hidden bg-[#0b1a46]"
     >
       <div
@@ -779,8 +839,10 @@ export default function App() {
           <AslahReaderView
             book={activeBook}
             orientation={orientation}
+            landscapeSide={landscapeSide}
             isCssRotated={shouldRotateLandscape}
             onOrientationChange={setOrientation}
+            onRotateIconTap={handleRotateIconTap}
             settings={aslahSettings}
             savedPosition={aslahPositions[activeBook.id] ?? null}
             voiceNotes={aslahVoiceNotes.filter((n) => n.bookId === activeBook.id)}
@@ -811,8 +873,10 @@ export default function App() {
                 activeFontName={activeFontName}
                 onFontChange={setActiveFontName}
                 orientation={orientation}
+                landscapeSide={landscapeSide}
                 isCssRotated={shouldRotateLandscape}
                 onOrientationChange={setOrientation}
+                onRotateIconTap={handleRotateIconTap}
                 studySettings={studySettings}
                 onStudySettingsChange={setStudySettings}
                 githubConfig={githubConfig}
@@ -833,8 +897,10 @@ export default function App() {
                 books={aslahBooks}
                 bookmarks={aslahBookmarks}
                 orientation={orientation}
+                landscapeSide={landscapeSide}
                 isCssRotated={shouldRotateLandscape}
                 onOrientationChange={setOrientation}
+                onRotateIconTap={handleRotateIconTap}
                 githubConfig={aslahGithubConfig}
                 githubFiles={aslahGithubFiles}
                 loadingGithubList={loadingAslahList}
