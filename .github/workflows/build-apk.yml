@@ -51,6 +51,7 @@ jobs:
           rm -rf www
           mkdir -p www
           cp -r dist/* www/
+          rm -rf www/assets/aistudio
           [ -d "موضوعات" ] && cp -r "موضوعات" www/ || true
 
       - name: Initialize Capacitor Android project
@@ -105,8 +106,17 @@ jobs:
             }
             manifest = manifest.replace('<application', `${additions.join('\n')}\n\n    <application`);
           }
+          if (!manifest.includes('android:installLocation=')) {
+            manifest = manifest.replace('<manifest', '<manifest android:installLocation="internalOnly"');
+          }
           if (!manifest.includes('android:hardwareAccelerated=')) {
             manifest = manifest.replace('<application', '<application android:hardwareAccelerated="true"');
+          }
+          if (!manifest.includes('AnsahInstallReceiver')) {
+            manifest = manifest.replace(
+              '</application>',
+              '        <receiver android:name=".AnsahInstallReceiver" android:exported="false" />\n    </application>'
+            );
           }
           fs.writeFileSync(manifestPath, manifest, 'utf8');
 
@@ -159,8 +169,10 @@ jobs:
               pkgLine,
               '',
               'import android.Manifest;',
+              'import android.app.PendingIntent;',
               'import android.content.Intent;',
               'import android.content.pm.PackageInfo;',
+              'import android.content.pm.PackageInstaller;',
               'import android.content.pm.PackageManager;',
               'import android.net.Uri;',
               'import android.os.Build;',
@@ -178,20 +190,32 @@ jobs:
               'import java.io.BufferedInputStream;',
               'import java.io.BufferedOutputStream;',
               'import java.io.File;',
+              'import java.io.FileInputStream;',
               'import java.io.FileOutputStream;',
               'import java.io.InputStream;',
+              'import java.io.OutputStream;',
+              'import java.lang.ref.WeakReference;',
               'import java.net.HttpURLConnection;',
               'import java.net.URL;',
               '',
               'public class MainActivity extends BridgeActivity {',
               '    private static final int REQUEST_MIC_PERMISSION = 1001;',
               '    private static final long MIN_VALID_APK_BYTES = 65536L;',
+              '    private static WeakReference<MainActivity> activeInstance = null;',
               '    private File pendingApkFile = null;',
               '    private WebView configuredWebView = null;',
+              '',
+              '    public static void notifyInstallStatus(String status, int progress, String message) {',
+              '        MainActivity act = activeInstance != null ? activeInstance.get() : null;',
+              '        if (act != null) {',
+              '            act.emitUpdateProgress(status, progress, message);',
+              '        }',
+              '    }',
               '',
               '    @Override',
               '    public void onCreate(Bundle savedInstanceState) {',
               '        super.onCreate(savedInstanceState);',
+              '        activeInstance = new WeakReference<>(this);',
               '        enableHighRefreshRate();',
               '        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {',
               '            if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO)',
@@ -210,6 +234,7 @@ jobs:
               '    @Override',
               '    public void onResume() {',
               '        super.onResume();',
+              '        activeInstance = new WeakReference<>(this);',
               '        enableHighRefreshRate();',
               '        configureWebView();',
               '        cleanupInstalledUpdateApks();',
@@ -365,7 +390,7 @@ jobs:
               '        });',
               '    }',
               '',
-              '    private void launchApkInstaller(File apkFile) {',
+              '    private void launchApkInstaller(final File apkFile) {',
               '        try {',
               '            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !getPackageManager().canRequestPackageInstalls()) {',
               '                pendingApkFile = apkFile;',
@@ -376,10 +401,84 @@ jobs:
               '                startActivity(permIntent);',
               '                return;',
               '            }',
+              '            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {',
+              '                emitUpdateProgress("installing", 100, "در حال آماده‌سازی سریع نصب...");',
+              '                new Thread(() -> {',
+              '                    if (!installViaPackageInstallerSession(apkFile)) {',
+              '                        runOnUiThread(() -> launchApkInstallerLegacy(apkFile));',
+              '                    }',
+              '                }).start();',
+              '                return;',
+              '            }',
+              '            launchApkInstallerLegacy(apkFile);',
+              '        } catch (Exception e) {',
+              '            launchApkInstallerLegacy(apkFile);',
+              '        }',
+              '    }',
+              '',
+              '    private boolean installViaPackageInstallerSession(File apkFile) {',
+              '        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.LOLLIPOP) return false;',
+              '        PackageInstaller.Session session = null;',
+              '        int sessionId = -1;',
+              '        try {',
+              '            PackageInstaller packageInstaller = getPackageManager().getPackageInstaller();',
+              '            PackageInstaller.SessionParams params = new PackageInstaller.SessionParams(',
+              '                PackageInstaller.SessionParams.MODE_FULL_INSTALL',
+              '            );',
+              '            params.setAppPackageName(getPackageName());',
+              '            params.setInstallLocation(PackageInfo.INSTALL_LOCATION_INTERNAL_ONLY);',
+              '            long apkLen = apkFile.length();',
+              '            if (apkLen > 0L) {',
+              '                params.setSize(apkLen);',
+              '            }',
+              '            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {',
+              '                params.setInstallReason(PackageManager.INSTALL_REASON_USER);',
+              '            }',
+              '            sessionId = packageInstaller.createSession(params);',
+              '            session = packageInstaller.openSession(sessionId);',
+              '            long openLen = apkLen > 0L ? apkLen : -1L;',
+              '            try (InputStream in = new FileInputStream(apkFile);',
+              '                 OutputStream rawOut = session.openWrite("ansah-update.apk", 0, openLen)) {',
+              '                byte[] buffer = new byte[131072];',
+              '                int read;',
+              '                while ((read = in.read(buffer)) != -1) {',
+              '                    rawOut.write(buffer, 0, read);',
+              '                }',
+              '                session.fsync(rawOut);',
+              '            }',
+              '            Intent callbackIntent = new Intent(this, AnsahInstallReceiver.class);',
+              '            int piFlags = PendingIntent.FLAG_UPDATE_CURRENT;',
+              '            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {',
+              '                piFlags |= PendingIntent.FLAG_MUTABLE;',
+              '            }',
+              '            PendingIntent pendingIntent = PendingIntent.getBroadcast(this, sessionId, callbackIntent, piFlags);',
+              '            session.commit(pendingIntent.getIntentSender());',
+              '            session.close();',
+              '            session = null;',
+              '            return true;',
+              '        } catch (Exception e) {',
+              '            if (session != null) {',
+              '                try { session.abandon(); } catch (Exception ignored) {}',
+              '                try { session.close(); } catch (Exception ignored) {}',
+              '            } else if (sessionId >= 0) {',
+              '                try { getPackageManager().getPackageInstaller().abandonSession(sessionId); } catch (Exception ignored) {}',
+              '            }',
+              '            return false;',
+              '        }',
+              '    }',
+              '',
+              '    private void launchApkInstallerLegacy(File apkFile) {',
+              '        try {',
               '            Uri apkUri = FileProvider.getUriForFile(this, getPackageName() + ".fileprovider", apkFile);',
               '            Intent installIntent = new Intent(Intent.ACTION_VIEW);',
               '            installIntent.setDataAndType(apkUri, "application/vnd.android.package-archive");',
-              '            installIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);',
+              '            installIntent.putExtra(Intent.EXTRA_NOT_UNKNOWN_SOURCE, true);',
+              '            installIntent.putExtra(Intent.EXTRA_INSTALLER_PACKAGE_NAME, getPackageName());',
+              '            installIntent.addFlags(',
+              '                Intent.FLAG_GRANT_READ_URI_PERMISSION |',
+              '                Intent.FLAG_ACTIVITY_NEW_TASK |',
+              '                Intent.FLAG_ACTIVITY_CLEAR_TOP',
+              '            );',
               '            emitUpdateProgress("installing", 100, "در حال باز کردن نصب‌کننده...");',
               '            startActivity(installIntent);',
               '        } catch (Exception e) {',
@@ -564,8 +663,72 @@ jobs:
             ].join('\n');
             fs.writeFileSync(mainActivityPath, javaSource, 'utf8');
             console.log(`Patched ${mainActivityPath}`);
+
+            const receiverPath = path.join(path.dirname(mainActivityPath), 'AnsahInstallReceiver.java');
+            const receiverSource = [
+              pkgLine,
+              '',
+              'import android.content.BroadcastReceiver;',
+              'import android.content.Context;',
+              'import android.content.Intent;',
+              'import android.content.pm.PackageInstaller;',
+              '',
+              'public class AnsahInstallReceiver extends BroadcastReceiver {',
+              '    @Override',
+              '    public void onReceive(Context context, Intent intent) {',
+              '        if (intent == null) return;',
+              '        int status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE);',
+              '        if (status == PackageInstaller.STATUS_PENDING_USER_ACTION) {',
+              '            Intent confirmIntent = intent.getParcelableExtra(Intent.EXTRA_INTENT);',
+              '            if (confirmIntent != null) {',
+              '                try {',
+              '                    confirmIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);',
+              '                    context.startActivity(confirmIntent);',
+              '                } catch (Exception e) {',
+              '                    MainActivity.notifyInstallStatus("error", 0, "باز کردن پنجره نصب ناموفق بود.");',
+              '                }',
+              '            }',
+              '            return;',
+              '        }',
+              '        if (status == PackageInstaller.STATUS_SUCCESS) {',
+              '            MainActivity.notifyInstallStatus("installing", 100, "نصب با موفقیت انجام شد.");',
+              '            return;',
+              '        }',
+              '        if (status == PackageInstaller.STATUS_FAILURE_ABORTED) {',
+              '            MainActivity.notifyInstallStatus("error", 0, "نصب لغو شد؛ فایل در گوشی نگه داشته شد.");',
+              '            return;',
+              '        }',
+              '        if (status == PackageInstaller.STATUS_FAILURE_CONFLICT) {',
+              '            MainActivity.notifyInstallStatus("error", 0, "نسخه فعلی با کلید امضای متفاوت نصب شده؛ فایل نگه داشته شد.");',
+              '            return;',
+              '        }',
+              '        if (status == PackageInstaller.STATUS_FAILURE_STORAGE) {',
+              '            MainActivity.notifyInstallStatus("error", 0, "فضای حافظه گوشی برای نصب کافی نیست.");',
+              '            return;',
+              '        }',
+              '        MainActivity.notifyInstallStatus("error", 0, "نصب کامل نشد؛ فایل برای تلاش مجدد نگه داشته شد.");',
+              '    }',
+              '}',
+              '',
+            ].join('\n');
+            fs.writeFileSync(receiverPath, receiverSource, 'utf8');
+            console.log(`Created ${receiverPath}`);
           } else {
             console.warn('MainActivity.java not found; skipped Java patch.');
+          }
+
+          // 4) Configure release buildType with debug signing (non-debuggable, zip-aligned, faster install & 90Hz runtime)
+          const gradlePath = path.join('android', 'app', 'build.gradle');
+          if (fs.existsSync(gradlePath)) {
+            let gradle = fs.readFileSync(gradlePath, 'utf8');
+            if (/buildTypes\s*\{[\s\S]*?release\s*\{/.test(gradle) && !/release\s*\{[\s\S]*?signingConfig\s+signingConfigs\.debug/.test(gradle)) {
+              gradle = gradle.replace(
+                /(buildTypes\s*\{[\s\S]*?release\s*\{)/,
+                '$1\n            signingConfig signingConfigs.debug'
+              );
+              fs.writeFileSync(gradlePath, gradle, 'utf8');
+              console.log('Patched android/app/build.gradle release signingConfig.');
+            }
           }
           EOF
 
@@ -623,12 +786,18 @@ jobs:
           done
           ls -la "$RES"/mipmap-xxxhdpi/ic_launcher*.png
 
-      - name: Build Debug APK
+      - name: Build Optimized Release APK
         run: |
           cd android
           chmod +x gradlew
-          ./gradlew assembleDebug --max-workers=2 --stacktrace
-          cp app/build/outputs/apk/debug/app-debug.apk "../${APK_NAME}"
+          ./gradlew assembleRelease --max-workers=2 --stacktrace
+          if [ -f app/build/outputs/apk/release/app-release.apk ]; then
+            cp app/build/outputs/apk/release/app-release.apk "../${APK_NAME}"
+          else
+            echo "ERROR: app-release.apk not found"
+            ls -la app/build/outputs/apk/release/ || true
+            exit 1
+          fi
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
